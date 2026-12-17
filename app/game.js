@@ -126,9 +126,33 @@ function sfx(freq, dur, type = 'square', vol = 0.06, slide = 0) {
   g.gain.value = vol; g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
   o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
 }
+// Impact: a low thud plus a short noise slap.
+function thump(f, dur, vol, nvol) {
+  if (!actx) return;
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(40, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+  if (!noiseBuf) return;
+  const n = actx.createBufferSource(), f2 = actx.createBiquadFilter(), g2 = actx.createGain();
+  n.buffer = noiseBuf; f2.type = 'bandpass'; f2.frequency.value = 1800; f2.Q.value = 0.8;
+  g2.gain.setValueAtTime(nvol, t); g2.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.7);
+  n.connect(f2); f2.connect(g2); g2.connect(actx.destination); n.start(t); n.stop(t + dur);
+}
+// Grunt: a pitched voice buzz through a vowel-like filter, falling in pitch.
+function grunt(base, dur = 0.18, vol = 0.09) {
+  if (!actx) return;
+  const t = actx.currentTime, o = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(base * 1.15, t); o.frequency.exponentialRampToValueAtTime(base * 0.7, t + dur);
+  f.type = 'bandpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(500, t + dur); f.Q.value = 2.5;
+  g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(f); f.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const GRUNT_PITCH = { hero_m: 120, hero_f: 230, grunt: 100, punk: 150, boss: 70 };
 const S = {
-  punch: () => sfx(220, .08, 'square', .07, -120),
-  heavy: () => { sfx(110, .18, 'sawtooth', .09, -70); sfx(70, .2, 'square', .07); },
+  punch: () => { sfx(220, .08, 'square', .05, -120); thump(180, .1, .18, .12); },
+  heavy: () => { sfx(110, .18, 'sawtooth', .07, -70); sfx(70, .2, 'square', .05); thump(130, .2, .3, .2); },
+  hurt:  (type, dead) => grunt(GRUNT_PITCH[type] || 110, dead ? .4 : .18, dead ? .12 : .09),
   swing: () => sfx(500, .06, 'triangle', .03, -250),
   jump:  () => sfx(260, .12, 'square', .04, 300),
   pickup:() => { sfx(660, .08); setTimeout(() => sfx(990, .12), 80); },
@@ -249,6 +273,7 @@ function spawnWave() {
 function dealDamage(att, tgt, dmg, knock, kd) {
   if (tgt.state === 'down' || tgt.state === 'dead' || tgt.inv > 0) return false;
   tgt.hp -= dmg; tgt.flash = 6;
+  S.hurt(tgt.type, tgt.hp <= 0);
   tgt.face = att.x < tgt.x ? -1 : 1;
   tgt.vx = att.face * knock; tgt.hitSet = null;
   if (tgt.hp <= 0 || kd) {
