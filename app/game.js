@@ -72,7 +72,7 @@ function drum(t, kind, vol) {
 }
 function scheduleMusic() {
   if (!actx || actx.state !== 'running') return;
-  const spb = 60 / 78 / 2;
+  const spb = 60 / 94 / 2;
   while (nextT < actx.currentTime + 0.3) {
     const bar = Math.floor(mstep / 8) % 4, s = mstep % 8, t = nextT + (s % 2 ? spb * 0.33 : 0); // triplet swing
     const ch = CHORDS[bar], root = ROOTS[bar], next = ROOTS[(bar + 1) % 4];
