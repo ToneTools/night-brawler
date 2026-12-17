@@ -196,9 +196,9 @@ function drawBackground(cam, t) {
 const TYPES = {
   hero_m: { hp: 100, speed: 1.4, skin: '#f0b080', shirt: '#2a6cff', pants: '#2b2b55', hair: '#5a3418', band: '#ff3c3c', tee: '#e8e8f0', shoe: '#2a2a3a', sole: '#e0e0e0' },
   hero_f: { hp: 100, speed: 1.45, skin: '#f4bc98', shirt: '#ff4fa0', pants: '#3a2a6a', hair: '#2a1450', band: '#35e0ff', long: true, skirt: '#ff4fa0', shoe: '#f0f0f0', sole: '#b0b0b0' },
-  grunt:  { hp: 30, speed: .7, dmg: 6, skin: '#e0a070', shirt: '#b83030', pants: '#3a3a3a', hair: '#111', band: '#222', score: 100 },
-  punk:   { hp: 45, speed: 1.0, dmg: 8, skin: '#d8a078', shirt: '#2fa84f', pants: '#222', hair: '#ff3c8e', band: '#ff3c8e', score: 200 },
-  boss:   { hp: 220, speed: .8, dmg: 16, skin: '#c88a60', shirt: '#6a1a8a', pants: '#111', hair: '#ddd', band: '#ffd23c', score: 2000, big: true },
+  grunt:  { hp: 30, speed: .7, dmg: 6, skin: '#e0a070', shirt: '#b83030', pants: '#3a3a3a', hair: '#111', band: '#222' },
+  punk:   { hp: 45, speed: 1.0, dmg: 8, skin: '#d8a078', shirt: '#2fa84f', pants: '#222', hair: '#ff3c8e', band: '#ff3c8e' },
+  boss:   { hp: 220, speed: .8, dmg: 16, skin: '#c88a60', shirt: '#6a1a8a', pants: '#111', hair: '#ddd', band: '#ffd23c', big: true },
 };
 const WEAPONS = {
   bat:   { name: 'BAT',   dmg: 10, reach: 34, uses: 12, len: 18, col: '#c8883a' },
@@ -282,13 +282,13 @@ function updatePlayer() {
 
   if (free) {
     let dx = (down('arrowright', 'd') ? 1 : 0) - (down('arrowleft', 'a') ? 1 : 0);
-    let dy = (down('s') ? 1 : 0) - (down('w') ? 1 : 0); // arrows up/down are jump/duck
-    if (onGround && down('arrowdown')) { p.state = 'duck'; p.vx = p.vy = 0; if (dx) p.face = dx; }
+    let dy = (down('s', 'arrowdown') ? 1 : 0) - (down('w', 'arrowup') ? 1 : 0);
+    if (onGround && down('shift')) { p.state = 'duck'; p.vx = p.vy = 0; if (dx) p.face = dx; }
     else if (onGround) {
       p.vx = dx * p.t.speed; p.vy = dy * p.t.speed * .7;
       if (dx) p.face = dx;
       p.state = dx || dy ? 'walk' : 'idle';
-      if (hit('z', ' ', 'arrowup')) { p.vz = 4; p.state = 'jump'; p.jumpAtk = false; S.jump(); }
+      if (hit('z', ' ')) { p.vz = 4; p.state = 'jump'; p.jumpAtk = false; S.jump(); }
     } else p.state = 'jump';
     const punchK = hit('j', 'x'), kickK = hit('k', 'v'), upperK = hit('u');
     if (punchK || kickK || upperK) {
@@ -545,7 +545,7 @@ function drawHUD() {
   rect(24, 7, 82, 9, '#000'); rect(25, 8, 80, 7, '#5a0f1f');
   rect(25, 8, Math.round(80 * player.hp / player.maxhp), 7, player.hp > 30 ? '#ffd23c' : '#ff3c3c');
   ctx.fillStyle = '#fff'; ctx.fillText('x' + Math.max(0, game.lives), 112, 15);
-  ctx.textAlign = 'right'; ctx.fillText('TAKEDOWNS ' + game.score, W - 8, 14); ctx.textAlign = 'left';
+  ctx.textAlign = 'right'; ctx.fillText('SCORE ' + game.score, W - 8, 14); ctx.textAlign = 'left';
   if (player.weapon) { ctx.fillStyle = '#35e0ff'; ctx.fillText(WEAPONS[player.weapon.kind].name + ' x' + player.weapon.uses, 24, 28); }
   const boss = enemies.find(e => e.type === 'boss');
   if (boss) {
@@ -573,7 +573,7 @@ function render() {
     centerText('The streets are yours.', 98, 10, '#fff');
     if (tick % 60 < 40) centerText('PRESS ENTER', 130, 12, '#35e0ff');
     ctx.font = '8px monospace'; ctx.fillStyle = '#ddd'; ctx.textAlign = 'center';
-    ctx.fillText('LEFT/RIGHT move   W/S walk up/down   UP jump   DOWN duck', W / 2, 160);
+    ctx.fillText('ARROWS/WASD move   SPACE jump   SHIFT crouch', W / 2, 160);
     ctx.fillText('J punch (3-hit combo)   K kick   J/K in air: flying kick   L special', W / 2, 172);
     ctx.fillText('U uppercut   Walk over weapons to grab them   M: music', W / 2, 184);
     ctx.textAlign = 'left';

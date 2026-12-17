@@ -12,6 +12,7 @@ A retro side-scrolling beat 'em up in the style of Streets of Rage, played in th
 - 2.1 The player can move left, right, up and down on the street.
 - 2.2 The street scrolls as the player advances, with a night city backdrop.
 - 2.3 The stage ends after the final fight.
+- 2.4 The screen stops scrolling at each group of opponents until they are all defeated.
 
 ## 3. Opponents
 **User story:** As a player, I want opponents to cross my path and fight me.
