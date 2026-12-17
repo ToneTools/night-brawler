@@ -225,9 +225,9 @@ const TYPES = {
   boss:   { hp: 220, speed: .8, dmg: 16, skin: '#c88a60', shirt: '#6a1a8a', pants: '#111', hair: '#ddd', band: '#ffd23c', big: true },
 };
 const WEAPONS = {
-  bat:   { name: 'BAT',   dmg: 10, reach: 34, uses: 12, len: 18, col: '#c8883a' },
-  knife: { name: 'KNIFE', dmg: 8,  reach: 28, uses: 15, len: 16, col: '#d8e4f0' },
-  pipe:  { name: 'PIPE',  dmg: 13, reach: 36, uses: 8,  len: 20, col: '#8a96a8' },
+  bat:   { name: 'BAT',   dmg: 20, reach: 38, uses: 14, len: 26, col: '#c8883a' },
+  knife: { name: 'KNIFE', dmg: 13, reach: 30, uses: 18, len: 16, col: '#d8e4f0' },
+  pipe:  { name: 'PIPE',  dmg: 24, reach: 40, uses: 10, len: 22, col: '#8a96a8' },
 };
 // Combat knife: wrapped grip, steel guard, tapered blade with a lit edge and a point.
 function drawKnife(put, x, y) {
@@ -235,6 +235,22 @@ function drawKnife(put, x, y) {
   put(x + 5, y - 1, 2, 5, '#8a94a0');                                                       // guard
   put(x + 7, y, 8, 1, '#9aa8b8'); put(x + 7, y + 1, 8, 1, '#dfe8f2'); put(x + 7, y + 2, 6, 1, '#ffffff'); // blade
   put(x + 15, y, 1, 1, '#9aa8b8'); put(x + 13, y + 2, 2, 1, '#c8d4e0');                                    // tip
+}
+// Wooden bat drawn along a direction: knob, taped grip, tapering barrel with grain and a lit edge.
+function drawBat(put, x, y, dx, dy, len) {
+  for (let i = 0; i < len; i++) {
+    const X = Math.round(x + dx * i), Y = Math.round(y + dy * i);
+    const th = i < 2 ? 4 : i < 9 ? 2 : Math.min(6, 2 + Math.floor((i - 9) * .28));
+    const yy = Y - Math.floor(th / 2);
+    if (i < 2) { put(X, yy, 2, th, '#3a2414'); continue; }                              // knob
+    if (i < 9) { put(X, yy, 2, th, i % 3 === 0 ? '#3c3c3c' : '#161616'); continue; }   // taped grip
+    put(X, yy, 2, th, '#b87a34');                                                       // wood
+    put(X, yy, 2, 1, '#e3a45a');                                                        // lit edge
+    put(X, yy + th - 1, 2, 1, '#7a4a1c');                                               // shaded edge
+    if (i % 5 === 0 && th > 3) put(X, yy + 2, 1, 1, '#8a5a26');                        // grain
+  }
+  const ex = Math.round(x + dx * (len - 1)), ey = Math.round(y + dy * (len - 1));
+  put(ex + 1, ey - 2, 1, 5, '#6a3e18');                                                 // end cap
 }
 const WEAPON_SPOTS = [[330, 'bat'], [640, 'pipe'], [980, 'knife'], [1300, 'bat']];
 function mk(type, x, y) {
@@ -324,9 +340,11 @@ function updatePlayer() {
         p.state = 'attack'; p.atk = 'kick'; p.hitSet = new Set(); p.vx = p.vy = 0; p.timer = 16; p.combo = 0; S.swing();
       } else {
         p.state = 'attack'; p.hitSet = new Set(); p.vx = p.vy = 0; p.timer = 14;
-        p.atk = p.combo >= 2 ? 'finisher' : 'punch'; if (p.atk === 'finisher') p.timer = 20;
+        p.atk = p.combo >= 3 ? 'finisher' : 'punch'; if (p.atk === 'finisher') p.timer = 20;
+        p.hand = p.combo % 2; // 0 = lead hand, 1 = rear hand; alternates through the combo
+        if (p.weapon) p.hand = 0;
         if (p.weapon && p.weapon.kind === 'knife') { p.atk = 'stab'; p.timer = 10; } // quick thrusts, no knockdown
-        p.combo = (p.combo + 1) % 3; p.comboT = 30; S.swing();
+        p.combo = (p.combo + 1) % 4; p.comboT = 36; S.swing();
       }
     }
     if (hit('l', 'c') && p.hp > 15 && onGround) {
@@ -339,10 +357,10 @@ function updatePlayer() {
     const kick = p.atk === 'kick', upper = p.atk === 'uppercut', fin = p.atk === 'finisher', wp = !kick && !upper && p.weapon && WEAPONS[p.weapon.kind];
     const active = upper ? p.timer === 12 : kick ? p.timer === 9 : fin ? p.timer === 11 : p.atk === 'stab' ? p.timer === 5 : p.timer === 8;
     if (active && upper) p.vz = 2; // hop into the punch
-    if (active) for (const e of enemies) if (!p.hitSet.has(e) && attackBox(p, upper ? 24 : kick ? 30 : wp ? wp.reach : 26, 14, upper ? 40 : 28)(e)) {
+    if (active) for (const e of enemies) if (!p.hitSet.has(e) && attackBox(p, upper ? 24 : kick ? 30 : wp ? wp.reach : 26, wp ? 18 : 14, upper ? 40 : 28)(e)) {
       p.hitSet.add(e);
       const dmg = upper ? 11 : kick ? 9 : wp ? wp.dmg + (fin ? 4 : 0) : (fin ? 12 : 6);
-      if (dealDamage(p, e, dmg, upper ? .8 : kick ? 2.5 : fin ? 3 : 1.2, fin || upper)) {
+      if (dealDamage(p, e, dmg, upper ? .8 : kick ? 2.5 : fin ? 3 : wp ? 2 : 1.2, fin || upper || (wp && p.weapon.kind !== 'knife'))) {
         if (upper) e.vz = 5.5; // launch the enemy upward
         (fin || upper || wp ? S.heavy : S.punch)();
         if (p.weapon && --p.weapon.uses <= 0) { p.weapon = null; S.broke(); }
@@ -548,6 +566,12 @@ function drawChar(e) {
     } else if (e === player && e.atk === 'uppercut') {
       const up = e.timer > 12 ? 0 : 1; pxo(4, -32 - up * 8, 4, 12 + up * 8, t.skin); pxo(3, -39 - up * 8, 6, 7, shade(t.skin, -10));
     } else if (e === player && e.atk === 'finisher' || e.big) { pxo(6, -26, 16 + prog * 8, 5, t.skin); pxo(20 + prog * 8, -27, 6, 7, shade(t.skin, -10)); }
+    else if (e === player && e.hand === 1 && !e.weapon) {                      // rear-hand cross
+      const gx = 4 + asw;
+      ol(gx, -26 + bob, 4, 13); px(gx, -26 + bob, 4, 5, t.shirt); px(gx, -21 + bob, 4, 4, t.skin); px(gx, -17 + bob, 4, 3, shade(t.skin, -10)); // lead hand guards
+      const rs = shade(t.skin, -18);
+      pxo(2, -23, 14 + prog * 7, 4, rs); pxo(14 + prog * 7, -24, 5, 6, shade(rs, -8));
+    }
     else { pxo(5, -25, 12 + prog * 6, 4, t.skin); pxo(15 + prog * 6, -26, 5, 6, shade(t.skin, -10)); }
   } else {
     const fx = 4 + asw + sway;
@@ -558,6 +582,14 @@ function drawChar(e) {
     if (e.weapon.kind === 'knife') {
       if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') drawKnife(px, 12 + (e.timer > 5 ? 0 : 8), -26);
       else drawKnife(px, 9, -19);
+    } else if (e.weapon.kind === 'bat') {
+      if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') {
+        if (e.timer > 8) drawBat(px, 8, -26, .55, -1, w.len);                       // wind-up: bat raised behind the head
+        else {                                                                       // swing: level strike with a motion arc
+          drawBat(px, 9, -26, 1, 0, w.len);
+          ctx.globalAlpha = .35; px(14, -38, 26, 2, '#fff'); px(34, -36, 6, 14, '#fff'); ctx.globalAlpha = 1;
+        }
+      } else drawBat(px, 8, -20, .5, -1, w.len);                                    // held at the shoulder
     } else if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
     else { px(9, -24 - w.len, 3, w.len, w.col); px(9, -25, 3, 5, '#3a2a1a'); }
   }
