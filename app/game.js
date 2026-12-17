@@ -21,86 +21,103 @@ function initAudio() {
   if (actx === undefined) { try { actx = new AudioContext(); startMusic(); } catch (e) { actx = null; } }
   if (actx && actx.state === 'suspended') actx.resume();
 }
-// Lofi hip hop jazz: swung boom-bap drums, ii-V-I-VI7 with extended voicings, walking bass, wandering melody.
+// Raw 90s boom bap: dusty minor-key chopped stabs, hard kick and cracking snare, gritty and compressed.
 const mf = n => 440 * 2 ** ((n - 69) / 12);
-const CHORDS = [[53, 57, 60, 64], [53, 59, 62, 64], [52, 55, 59, 62], [55, 59, 61, 65]];   // Dm9  G13  Cmaj9  A7b13
-const ROOTS = [38, 43, 36, 45], THIRD = [3, 3, 4, 3];
-const SCALES = [[65, 67, 69, 72, 74, 76, 77, 81], [67, 69, 71, 72, 74, 76, 79, 81], [67, 69, 71, 72, 74, 76, 79, 81], [64, 69, 72, 73, 76, 77, 81]];
-let melIdx = 3;
+const CHORDS = [[57, 60, 64, 67], [53, 57, 60, 64], [57, 60, 62, 65], [56, 59, 62, 64]];   // Am7  Fmaj7  Dm7  E7
+const ROOTS = [45, 41, 38, 40];
 function startMusic() {
-  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
-  musicGain = actx.createGain(); musicGain.gain.value = musicOn ? 0.6 : 0;
-  musicGain.connect(lp); lp.connect(actx.destination);
-  const dly = actx.createDelay(); dly.delayTime.value = 0.49;
-  const fb = actx.createGain(); fb.gain.value = 0.35;
-  const dlp = actx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 1500;
+  musicGain = actx.createGain(); musicGain.gain.value = musicOn ? 0.55 : 0;
+  // gritty saturation -> glue compressor -> dusty top end
+  const shaper = actx.createWaveShaper(), curve = new Float32Array(512);
+  for (let i = 0; i < 512; i++) { const x = i / 256 - 1; curve[i] = Math.tanh(x * 1.8) / Math.tanh(1.8); }
+  shaper.curve = curve;
+  const comp = actx.createDynamicsCompressor();
+  comp.threshold.value = -20; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.14;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5500;
+  musicGain.connect(shaper); shaper.connect(comp); comp.connect(lp); lp.connect(actx.destination);
+  const dly = actx.createDelay(); dly.delayTime.value = 0.33;
+  const fb = actx.createGain(); fb.gain.value = 0.25;
+  const dlp = actx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 1200;
   dlyIn = actx.createGain(); dlyIn.connect(dly); dly.connect(dlp); dlp.connect(fb); fb.connect(dly); dlp.connect(musicGain);
   noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
   const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-  // vinyl crackle loop
+  // loud vinyl crackle loop
   const cb = actx.createBuffer(1, actx.sampleRate * 4, actx.sampleRate), cd = cb.getChannelData(0);
-  for (let i = 0; i < cd.length; i++) cd[i] = Math.random() < 0.0008 ? (Math.random() * 2 - 1) : (Math.random() * 2 - 1) * 0.02;
+  for (let i = 0; i < cd.length; i++) cd[i] = Math.random() < 0.0015 ? (Math.random() * 2 - 1) : (Math.random() * 2 - 1) * 0.03;
   const cs = actx.createBufferSource(); cs.buffer = cb; cs.loop = true;
-  const chp = actx.createBiquadFilter(); chp.type = 'highpass'; chp.frequency.value = 1200;
-  const cg = actx.createGain(); cg.gain.value = 0.12;
+  const chp = actx.createBiquadFilter(); chp.type = 'highpass'; chp.frequency.value = 1000;
+  const cg = actx.createGain(); cg.gain.value = 0.22;
   cs.connect(chp); chp.connect(cg); cg.connect(musicGain); cs.start();
   nextT = actx.currentTime + 0.15;
   setInterval(scheduleMusic, 60);
 }
 function tone(f, t, dur, type, vol, send = 0) {
   const o = actx.createOscillator(), g = actx.createGain();
-  o.type = type; o.frequency.value = f; o.detune.value = (Math.random() - .5) * 16;
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.02);
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(musicGain);
   if (send) { const s = actx.createGain(); s.gain.value = send; g.connect(s); s.connect(dlyIn); }
   o.start(t); o.stop(t + dur + 0.05);
 }
+// Sampled-sounding chord stab: detuned saws through a closing low-pass filter.
+function stab(notes, t, dur, vol) {
+  const f = actx.createBiquadFilter(), g = actx.createGain();
+  f.type = 'lowpass'; f.Q.value = 2;
+  f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(450, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  f.connect(g); g.connect(musicGain);
+  const s = actx.createGain(); s.gain.value = 0.12; g.connect(s); s.connect(dlyIn);
+  notes.forEach(n => {
+    const o = actx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mf(n); o.detune.value = (Math.random() - .5) * 24;
+    o.connect(f); o.start(t); o.stop(t + dur + 0.05);
+  });
+}
+function noise(t, type, freq, dur, vol, q = 0.7) {
+  const n = actx.createBufferSource(); n.buffer = noiseBuf;
+  const f = actx.createBiquadFilter(), g = actx.createGain();
+  f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  n.connect(f); f.connect(g); g.connect(musicGain); n.start(t); n.stop(t + dur + 0.02);
+}
 function drum(t, kind, vol) {
   if (kind === 'kick') {
     const o = actx.createOscillator(), g = actx.createGain();
-    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
-    o.connect(g); g.connect(musicGain); o.start(t); o.stop(t + 0.3); return;
-  }
-  const n = actx.createBufferSource(); n.buffer = noiseBuf;
-  const f = actx.createBiquadFilter(), g = actx.createGain();
-  f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1800 : kind === 'ride' ? 5500 : 7000;
-  const d = kind === 'snare' ? 0.16 : kind === 'ride' ? 0.14 : 0.04;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-  n.connect(f); f.connect(g); g.connect(musicGain); n.start(t); n.stop(t + d + 0.02);
+    o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.09);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    o.connect(g); g.connect(musicGain); o.start(t); o.stop(t + 0.35);
+    noise(t, 'bandpass', 2500, 0.02, vol * 0.4);                       // beater click
+  } else if (kind === 'snare') {
+    tone(190, t, 0.1, 'triangle', vol * 0.8);                          // body
+    noise(t, 'bandpass', 2300, 0.2, vol, 0.6); noise(t, 'highpass', 5000, 0.12, vol * 0.5); // crack
+  } else if (kind === 'ohat') noise(t, 'highpass', 7500, 0.22, vol);
+  else noise(t, 'highpass', 8000, 0.035, vol);
 }
 function scheduleMusic() {
   if (!actx || actx.state !== 'running') return;
-  const spb = 60 / 94 / 2;
+  const spb = 60 / 92 / 4; // 16th note
   while (nextT < actx.currentTime + 0.3) {
-    const bar = Math.floor(mstep / 8) % 4, s = mstep % 8, t = nextT + (s % 2 ? spb * 0.33 : 0); // triplet swing
-    const ch = CHORDS[bar], root = ROOTS[bar], next = ROOTS[(bar + 1) % 4];
-    // Rhodes comping: Charleston rhythm with a few variations
-    if (s === 0 || (s === 3 && Math.random() < .85) || (s === 5 && Math.random() < .25) || (s === 7 && Math.random() < .2))
-      ch.forEach((n, i) => {
-        const tt = t + i * 0.012, d = s === 0 ? 1.5 : .5;
-        tone(mf(n), tt, d, 'sine', .05, .25); tone(mf(n + 12), tt, d * .6, 'triangle', .016, .2); tone(mf(n + 24), tt, .12, 'sine', .006);
-      });
-    // walking bass: root, fifth, seventh, chromatic approach to the next chord
-    if (s % 2 === 0) {
-      const n = [root, root + 7, root + THIRD[bar] + 7, next - 1][s / 2];
-      tone(mf(n), t, .55, 'sine', .2); tone(mf(n + 12), t, .3, 'triangle', .03);
-    }
-    // boom-bap drums with ghost notes, ride cymbal pattern
-    if (s === 0 || (s === 3 && Math.random() < .6) || (s === 5 && Math.random() < .5) || (s === 7 && Math.random() < .15)) drum(t, 'kick', s === 0 ? .5 : .35);
-    if (s === 2 || s === 6) drum(t, 'snare', .13);
-    if ((s === 5 || s === 7) && Math.random() < .25) drum(t, 'snare', .04);
-    if ([0, 2, 3, 4, 6, 7].includes(s)) drum(t, 'ride', s % 2 ? .016 : .026);
-    // wandering melody that follows the chord scale
-    if (s % 2 === 0 && Math.random() < (bar % 2 ? .3 : .42)) {
-      const sc = SCALES[bar];
-      melIdx = Math.max(0, Math.min(sc.length - 1, melIdx + [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]));
-      tone(mf(sc[melIdx]), t, .9, 'triangle', .05, .5);
-    }
+    const bar = Math.floor(mstep / 16) % 4, s = mstep % 16, t = nextT + (s % 2 ? spb * 0.3 : 0); // MPC-style swing
+    const ch = CHORDS[bar], root = ROOTS[bar];
+    // chopped chord stabs
+    if (s === 0) stab(ch, t, 1.3, .085);
+    if (s === 6 && Math.random() < .85) stab(ch, t, .28, .07);
+    if (s === 10 && Math.random() < .65) stab(ch, t, .24, .06);
+    if (bar === 3 && s === 14) stab(ch, t, .2, .06);
+    // hard kick pattern, sub bass locked to it
+    const kick = s === 0 || s === 7 || s === 10 || (s === 14 && (bar === 3 || Math.random() < .25)) || (s === 3 && Math.random() < .2);
+    if (kick) { drum(t, 'kick', s === 0 ? .9 : .7); tone(mf(root), t, .3, 'sine', .38); tone(mf(root + 12), t, .12, 'triangle', .05); }
+    // snare on 2 and 4 plus ghost notes
+    if (s === 4 || s === 12) drum(t, 'snare', .3);
+    if ((s === 9 || s === 15) && Math.random() < .3) drum(t, 'snare', .06);
+    // hats: swung 8ths, open hat, fill at the end of the loop
+    if (s % 2 === 0) drum(t, 'hat', s % 4 === 0 ? .06 : .035);
+    if (s === 14 && Math.random() < .5) drum(t, 'ohat', .05);
+    if (bar === 3 && s >= 12 && s % 2) drum(t, 'hat', .04);
     mstep++; nextT += spb;
   }
 }
+
 function sfx(freq, dur, type = 'square', vol = 0.06, slide = 0) {
   if (!actx) return;
   const o = actx.createOscillator(), g = actx.createGain();
