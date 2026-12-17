@@ -167,9 +167,16 @@ const TYPES = {
 };
 const WEAPONS = {
   bat:   { name: 'BAT',   dmg: 10, reach: 34, uses: 12, len: 18, col: '#c8883a' },
-  knife: { name: 'KNIFE', dmg: 8,  reach: 28, uses: 15, len: 10, col: '#d8e4f0' },
+  knife: { name: 'KNIFE', dmg: 8,  reach: 28, uses: 15, len: 16, col: '#d8e4f0' },
   pipe:  { name: 'PIPE',  dmg: 13, reach: 36, uses: 8,  len: 20, col: '#8a96a8' },
 };
+// Combat knife: wrapped grip, steel guard, tapered blade with a lit edge and a point.
+function drawKnife(put, x, y) {
+  put(x, y, 5, 3, '#2a2420'); put(x + 1, y, 1, 3, '#4a4038'); put(x + 3, y, 1, 3, '#4a4038'); // grip
+  put(x + 5, y - 1, 2, 5, '#8a94a0');                                                       // guard
+  put(x + 7, y, 8, 1, '#9aa8b8'); put(x + 7, y + 1, 8, 1, '#dfe8f2'); put(x + 7, y + 2, 6, 1, '#ffffff'); // blade
+  put(x + 15, y, 1, 1, '#9aa8b8'); put(x + 13, y + 2, 2, 1, '#c8d4e0');                                    // tip
+}
 const WEAPON_SPOTS = [[330, 'bat'], [640, 'pipe'], [980, 'knife'], [1300, 'bat']];
 function mk(type, x, y) {
   const t = TYPES[type];
@@ -256,6 +263,7 @@ function updatePlayer() {
       } else {
         p.state = 'attack'; p.hitSet = new Set(); p.vx = p.vy = 0; p.timer = 14;
         p.atk = p.combo >= 2 ? 'finisher' : 'punch'; if (p.atk === 'finisher') p.timer = 20;
+        if (p.weapon && p.weapon.kind === 'knife') { p.atk = 'stab'; p.timer = 10; } // quick thrusts, no knockdown
         p.combo = (p.combo + 1) % 3; p.comboT = 30; S.swing();
       }
     }
@@ -267,7 +275,7 @@ function updatePlayer() {
   if (p.state === 'attack') {
     p.vx = p.vy = 0;
     const kick = p.atk === 'kick', fin = p.atk === 'finisher', wp = !kick && p.weapon && WEAPONS[p.weapon.kind];
-    const active = kick ? p.timer === 9 : fin ? p.timer === 11 : p.timer === 8;
+    const active = kick ? p.timer === 9 : fin ? p.timer === 11 : p.atk === 'stab' ? p.timer === 5 : p.timer === 8;
     if (active) for (const e of enemies) if (!p.hitSet.has(e) && attackBox(p, kick ? 30 : wp ? wp.reach : 26, 14)(e)) {
       p.hitSet.add(e);
       const dmg = kick ? 9 : wp ? wp.dmg + (fin ? 4 : 0) : (fin ? 12 : 6);
@@ -441,7 +449,7 @@ function drawChar(e) {
   let armX = 4, armY = -24, aw = 4, ah = 9;
   const atk = e === player ? ((e.state === 'attack' && e.atk !== 'kick') || e.state === 'special') : e.state === 'attack';
   if (atk) {
-    const prog = e.state === 'special' ? .5 : (e.timer > 8 ? 0 : 1);
+    const prog = e.state === 'special' ? .5 : (e.timer > (e.atk === 'stab' ? 5 : 8) ? 0 : 1);
     if (e.state === 'special') {
       px(-22, -30, 44, 6, t.skin); ctx.globalAlpha = .35; px(-26, -30, 52, 10, '#fff'); ctx.globalAlpha = 1;
     } else if (e === player && e.atk === 'finisher' || e.big) { px(6, -26, 16 + prog * 8, 5, t.skin); px(20 + prog * 8, -27, 6, 7, t.skin); }
@@ -451,7 +459,10 @@ function drawChar(e) {
   }
   if (e === player && e.weapon && e.state !== 'special') {
     const w = WEAPONS[e.weapon.kind];
-    if (e.state === 'attack' && e.atk !== 'kick') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
+    if (e.weapon.kind === 'knife') {
+      if (e.state === 'attack' && e.atk !== 'kick') drawKnife(px, 12 + (e.timer > 5 ? 0 : 8), -26);
+      else drawKnife(px, 9, -19);
+    } else if (e.state === 'attack' && e.atk !== 'kick') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
     else { px(9, -24 - w.len, 3, w.len, w.col); px(9, -25, 3, 5, '#3a2a1a'); }
   }
   if (e.state === 'jump' && e.jumpAtk) px(5, -10, 20, 5, t.pants), px(22, -11, 6, 7, '#111');
@@ -517,6 +528,7 @@ function render() {
     const x = Math.round(it.x - cam), y = Math.round(it.y);
     if (it.kind === 'apple') { rect(x - 4, y - 8, 8, 8, '#e02020'); rect(x - 2, y - 10, 2, 3, '#2a8a2a'); rect(x - 3, y - 7, 2, 2, '#ff9090'); continue; }
     const w = WEAPONS[it.kind], b = Math.round(Math.sin(tick / 10) * 1.5);
+    if (it.kind === 'knife') { drawKnife((ox, oy, ww, hh, c) => rect(x + ox, y + oy, ww, hh, c), -8, -5 + b); if (tick % 40 < 20) { rect(x - 1, y - 12 + b, 2, 4, '#fff'); rect(x - 3, y - 10 + b, 6, 1, '#fff'); } continue; }
     rect(x - w.len / 2, y - 4 + b, w.len, 3, w.col); rect(x - w.len / 2, y - 4 + b, 5, 3, '#3a2a1a');
     if (tick % 40 < 20) { rect(x - 1, y - 12 + b, 2, 4, '#fff'); rect(x - 3, y - 10 + b, 6, 1, '#fff'); }
   }
