@@ -17,7 +17,7 @@ A retro side-scrolling beat 'em up in the style of Streets of Rage, played in th
 **User story:** As a player, I want opponents to cross my path and fight me.
 - 3.1 Opponents enter from the sides of the screen as the player advances.
 - 3.2 Opponents chase and attack the player.
-- 3.3 The player can punch, jump and kick to fight back.
+- 3.3 The player punches with the arms (J), kicks with the legs (K) and jumps (Space) to fight back.
 - 3.4 The game ends when the player runs out of health and lives.
 
 ## 4. Scoring
