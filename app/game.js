@@ -519,7 +519,7 @@ function drawChar(e) {
   }
   const walk = e.state === 'walk', ph = walk ? Math.floor(e.anim / 6) % 4 : 0;
   const stride = [0, 3, 0, -3][ph], bob = e.state === 'idle' ? Math.floor(e.anim / 24) % 2 : 0;
-  const air = e.z > 0, kicking = e.state === 'attack' && e.atk === 'kick', sway = e.state === 'hurt' ? -2 : 0;
+  const air = e.z > 0, kicking = e.state === 'attack' && e.atk === 'kick', sway = e.state === 'hurt' ? -2 : (e === player && e.state === 'attack' && e.atk === 'punch' && e.hand === 1 && !e.weapon ? 2 : 0);
   const atk = e === player ? ((e.state === 'attack' && e.atk !== 'kick') || e.state === 'special') : e.state === 'attack';
   const shoe = t.shoe || '#1b1620', sole = t.sole || '#0a0a0a', DK = '#140c1c';
   const ol = (ox, oy, w, h) => px(ox - 1, oy - 1, w + 2, h + 2, DK);          // 1px dark outline
@@ -570,13 +570,15 @@ function drawChar(e) {
     } else if (e === player && e.atk === 'uppercut') {
       const up = e.timer > 12 ? 0 : 1; pxo(4, -32 - up * 8, 4, 12 + up * 8, t.skin); pxo(3, -39 - up * 8, 6, 7, shade(t.skin, -10));
     } else if (e === player && e.atk === 'finisher' || e.big) { pxo(6, -26, 16 + prog * 8, 5, t.skin); pxo(20 + prog * 8, -27, 6, 7, shade(t.skin, -10)); }
-    else if (e === player && e.hand === 1 && !e.weapon) {                      // rear-hand cross
-      const gx = 4 + asw;
-      ol(gx, -26 + bob, 4, 13); px(gx, -26 + bob, 4, 5, t.shirt); px(gx, -21 + bob, 4, 4, t.skin); px(gx, -17 + bob, 4, 3, shade(t.skin, -10)); // lead hand guards
+    else if (e === player && e.hand === 1 && !e.weapon) {                      // rear-hand cross: hips twist, lead fist guards the chin
+      pxo(4, -27, 4, 5, t.skin); pxo(4, -33, 6, 6, shade(t.skin, -10));
       const rs = shade(t.skin, -18);
-      pxo(2, -23, 14 + prog * 7, 4, rs); pxo(14 + prog * 7, -24, 5, 6, shade(rs, -8));
+      pxo(0, -26, 14 + prog * 9, 4, rs); pxo(13 + prog * 9, -27, 6, 6, shade(rs, -8));
     }
-    else { pxo(5, -25, 12 + prog * 6, 4, t.skin); pxo(15 + prog * 6, -26, 5, 6, shade(t.skin, -10)); }
+    else {                                                                         // lead jab: rear fist stays up as a guard
+      pxo(5, -25, 12 + prog * 6, 4, t.skin); pxo(15 + prog * 6, -26, 5, 6, shade(t.skin, -10));
+      if (e === player && !e.weapon) pxo(-5, -30, 5, 6, shade(t.skin, -18));
+    }
   } else {
     const fx = 4 + asw + sway;
     ol(fx, -26 + bob, 4, 13); px(fx, -26 + bob, 4, 5, t.shirt); px(fx, -21 + bob, 4, 4, t.skin); px(fx, -17 + bob, 4, 3, shade(t.skin, -10));
