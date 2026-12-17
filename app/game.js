@@ -159,8 +159,8 @@ function drawBackground(cam, t) {
 
 // ---------- entities ----------
 const TYPES = {
-  hero_m: { hp: 100, speed: 1.4, skin: '#f0b080', shirt: '#2a6cff', pants: '#2b2b55', hair: '#5a3418', band: '#ff3c3c' },
-  hero_f: { hp: 100, speed: 1.45, skin: '#f4bc98', shirt: '#ff4fa0', pants: '#3a2a6a', hair: '#2a1450', band: '#35e0ff', long: true, skirt: '#ff4fa0' },
+  hero_m: { hp: 100, speed: 1.4, skin: '#f0b080', shirt: '#2a6cff', pants: '#2b2b55', hair: '#5a3418', band: '#ff3c3c', tee: '#e8e8f0', shoe: '#2a2a3a', sole: '#e0e0e0' },
+  hero_f: { hp: 100, speed: 1.45, skin: '#f4bc98', shirt: '#ff4fa0', pants: '#3a2a6a', hair: '#2a1450', band: '#35e0ff', long: true, skirt: '#ff4fa0', shoe: '#f0f0f0', sole: '#b0b0b0' },
   grunt:  { hp: 30, speed: .7, dmg: 6, skin: '#e0a070', shirt: '#b83030', pants: '#3a3a3a', hair: '#111', band: '#222', score: 100 },
   punk:   { hp: 45, speed: 1.0, dmg: 8, skin: '#d8a078', shirt: '#2fa84f', pants: '#222', hair: '#ff3c8e', band: '#ff3c8e', score: 200 },
   boss:   { hp: 220, speed: .8, dmg: 16, skin: '#c88a60', shirt: '#6a1a8a', pants: '#111', hair: '#ddd', band: '#ffd23c', score: 2000, big: true },
@@ -403,6 +403,12 @@ function update() {
 }
 
 // ---------- drawing ----------
+const _sh = {};
+function shade(hex, a) { // lighten (+) or darken (-) a #rrggbb colour
+  const k = hex + a; if (_sh[k]) return _sh[k];
+  const n = parseInt(hex.slice(1), 16), f = v => Math.max(0, Math.min(255, v + a));
+  return _sh[k] = '#' + ((1 << 24) | (f(n >> 16 & 255) << 16) | (f(n >> 8 & 255) << 8) | f(n & 255)).toString(16).slice(1);
+}
 function drawChar(e) {
   const t = e.t, s = e.big ? 1.3 : 1;
   const x = Math.round(e.x - cam), gy = Math.round(e.y), f = e.face;
@@ -429,39 +435,63 @@ function drawChar(e) {
     px(-4, -30, 9, 10, t.skin); px(-5, -32, 10, 4, t.hair); px(-5, -26, 10, 2, t.band); px(2, -27, 2, 2, '#111');
     return;
   }
-  const walk = e.state === 'walk' ? Math.floor(e.anim / 8) % 2 : 0;
-  const bob = e.state === 'idle' ? Math.floor(e.anim / 24) % 2 : 0;
-  let legA = walk ? 3 : 0, legB = walk ? -3 : 0;
-  if (e.z > 0) { legA = 4; legB = -2; }
-  if (t.long) px(-9 + (walk ? 1 : 0), -37 + bob, 5, 20, t.hair); // long hair behind
-  // legs
-  const kicking = e.state === 'attack' && e.atk === 'kick';
-  px(-5 + legA, -12, 4, 12, t.pants); px(-5 + legA, -2, 5, 2, '#111');
-  if (kicking) { const ex = e.timer > 9 ? 0 : 8; px(2, -16, 14 + ex, 5, t.pants); px(14 + ex, -17, 6, 7, '#111'); }
-  else { px(1 + legB, -12, 4, 12, t.pants); px(1 + legB, -2, 5, 2, '#111'); }
-  // torso
-  const sway = e.state === 'hurt' ? -2 : 0;
-  px(-6 + sway, -26 + bob, 12, 15, t.shirt);
-  px(-6 + sway, -13 + bob, 12, 2, '#222');
-  if (t.skirt) px(-7 + sway, -13 + bob, 14, 5, t.skirt);
-  // head
-  px(-4 + sway, -37 + bob, 9, 10, t.skin);
-  px(-5 + sway, -39 + bob, 10, 4, t.hair);
-  px(-5 + sway, -33 + bob, 10, 2, t.band);
-  px(2 + sway, -34 + bob, 2, 2, '#111');
-  // arms
-  let armX = 4, armY = -24, aw = 4, ah = 9;
+  const walk = e.state === 'walk', ph = walk ? Math.floor(e.anim / 6) % 4 : 0;
+  const stride = [0, 3, 0, -3][ph], bob = e.state === 'idle' ? Math.floor(e.anim / 24) % 2 : 0;
+  const air = e.z > 0, kicking = e.state === 'attack' && e.atk === 'kick', sway = e.state === 'hurt' ? -2 : 0;
   const atk = e === player ? ((e.state === 'attack' && e.atk !== 'kick') || e.state === 'special') : e.state === 'attack';
+  const shoe = t.shoe || '#1b1620', sole = t.sole || '#0a0a0a', DK = '#140c1c';
+  const ol = (ox, oy, w, h) => px(ox - 1, oy - 1, w + 2, h + 2, DK);          // 1px dark outline
+  const pxo = (ox, oy, w, h, c) => { ol(ox, oy, w, h); px(ox, oy, w, h, c); };
+  const asw = Math.round(stride * .6), hurt = e.state === 'hurt';
+  // back arm (guard hand) and long hair sit behind the body
+  if (t.long) { const hx = -9 + (walk ? 1 : 0); ol(hx, -38 + bob, 5, 21); px(hx, -38 + bob, 5, 21, t.hair); px(hx, -38 + bob, 1, 21, shade(t.hair, -20)); }
+  { const bx = -8 - asw + sway, c = shade(t.shirt, -28), sk = shade(t.skin, -22);
+    ol(bx, -26 + bob, 4, 13); px(bx, -26 + bob, 4, 5, c); px(bx, -21 + bob, 4, 4, sk); px(bx, -17 + bob, 4, 3, shade(sk, -8)); }
+  // legs
+  const leg = (lx, lift, back) => {
+    const pc = back ? shade(t.pants, -14) : t.pants;
+    ol(lx, -12, 6, 12 - lift); px(lx, -12, 5, 9 - lift, pc); px(lx, -12, 1, 9 - lift, shade(pc, -20));
+    px(lx, -3 - lift, 6, 3, shoe); px(lx, -1 - lift, 6, 1, sole);
+  };
+  if (air) { leg(-1, 3, true); leg(3, 0, false); }
+  else {
+    leg(-5 + stride, ph === 1 ? 2 : 0, true);
+    if (kicking) { const ex = e.timer > 9 ? 0 : 8; pxo(2, -16, 14 + ex, 5, t.pants); pxo(14 + ex, -17, 6, 7, shoe); }
+    else leg(1 - stride, ph === 3 ? 2 : 0, false);
+  }
+  // torso: broad shoulders tapering to the waist
+  const ww = t.long ? 10 : 12, wx = t.long ? -5 : -6;
+  ol(-7 + sway, -27 + bob, 14, 7); ol(wx + sway, -21 + bob, ww, 9);
+  px(-7 + sway, -27 + bob, 14, 7, t.shirt); px(wx + sway, -20 + bob, ww, 8, t.shirt);
+  px(-7 + sway, -27 + bob, 2, 7, shade(t.shirt, -26)); px(wx + sway, -20 + bob, 2, 8, shade(t.shirt, -26));
+  px(-4 + sway, -26 + bob, 3, 2, shade(t.shirt, 28));
+  if (t.tee) px(-1 + sway, -26 + bob, 4, 12, t.tee);
+  px(wx + sway, -13 + bob, ww, 2, '#1a1a1a'); px(1 + sway, -13 + bob, 3, 2, '#c8a838');
+  if (t.skirt) { ol(-7 + sway, -12 + bob, 14, 5); px(-7 + sway, -12 + bob, 14, 5, t.skirt); px(-7 + sway, -8 + bob, 14, 1, shade(t.skirt, -35)); }
+  // neck and head
+  px(-1 + sway, -29 + bob, 3, 3, shade(t.skin, -25));
+  ol(-4 + sway, -38 + bob, 9, 10); px(-4 + sway, -38 + bob, 9, 10, t.skin);
+  px(-4 + sway, -30 + bob, 9, 2, shade(t.skin, -18));                         // jaw shadow
+  px(-3 + sway, -35 + bob, 2, 3, shade(t.skin, -22));                         // ear
+  ol(-5 + sway, -41 + bob, 10, 5); px(-5 + sway, -41 + bob, 10, 5, t.hair); px(-3 + sway, -41 + bob, 4, 1, shade(t.hair, 45));
+  if (!t.long) px(-5 + sway, -37 + bob, 2, 5, t.hair);                         // short back hair
+  px(-5 + sway, -35 + bob, 10, 2, t.band);                                     // headband
+  px(1 + sway, -33 + bob, 3, 2, '#fff'); px(3 + sway, -33 + bob, 1, 2, '#111'); // eye
+  px(1 + sway, -35 + bob, 4, 1, shade(t.hair, -10));                           // brow
+  px(2 + sway, -30 + bob, 3, hurt ? 2 : 1, shade(t.skin, -80));                // mouth
+  // front arm / attack arms
   if (atk) {
     const prog = e.state === 'special' ? .5 : (e.timer > (e.atk === 'stab' ? 5 : 8) ? 0 : 1);
+    if (e.state !== 'special') px(4, -27, 5, 6, t.shirt);                      // shoulder sleeve
     if (e.state === 'special') {
       px(-22, -30, 44, 6, t.skin); ctx.globalAlpha = .35; px(-26, -30, 52, 10, '#fff'); ctx.globalAlpha = 1;
     } else if (e === player && e.atk === 'uppercut') {
-      const up = e.timer > 12 ? 0 : 1; px(4, -32 - up * 8, 4, 12 + up * 8, t.skin); px(3, -39 - up * 8, 6, 7, t.skin);
-    } else if (e === player && e.atk === 'finisher' || e.big) { px(6, -26, 16 + prog * 8, 5, t.skin); px(20 + prog * 8, -27, 6, 7, t.skin); }
-    else { px(5, -25, 12 + prog * 6, 4, t.skin); px(15 + prog * 6, -26, 5, 6, t.skin); }
+      const up = e.timer > 12 ? 0 : 1; pxo(4, -32 - up * 8, 4, 12 + up * 8, t.skin); pxo(3, -39 - up * 8, 6, 7, shade(t.skin, -10));
+    } else if (e === player && e.atk === 'finisher' || e.big) { pxo(6, -26, 16 + prog * 8, 5, t.skin); pxo(20 + prog * 8, -27, 6, 7, shade(t.skin, -10)); }
+    else { pxo(5, -25, 12 + prog * 6, 4, t.skin); pxo(15 + prog * 6, -26, 5, 6, shade(t.skin, -10)); }
   } else {
-    px(armX, armY + (walk ? -2 : 0), aw, ah, t.skin); px(-8, armY + (walk ? 2 : 0), aw, ah, t.skin);
+    const fx = 4 + asw + sway;
+    ol(fx, -26 + bob, 4, 13); px(fx, -26 + bob, 4, 5, t.shirt); px(fx, -21 + bob, 4, 4, t.skin); px(fx, -17 + bob, 4, 3, shade(t.skin, -10));
   }
   if (e === player && e.weapon && e.state !== 'special') {
     const w = WEAPONS[e.weapon.kind];
