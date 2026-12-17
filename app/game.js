@@ -9,7 +9,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (!keys[k]) pressed[k] = true;
   keys[k] = true; initAudio();
-  if (k === 'm' && musicGain) { musicOn = !musicOn; musicGain.gain.value = musicOn ? 0.6 : 0; }
+  if (k === 'm' && musicGain) { musicOn = !musicOn; musicGain.gain.cancelScheduledValues(0); musicGain.gain.value = musicOn ? 0.45 : 0; }
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 const down = (...ks) => ks.some(k => keys[k]);
@@ -26,7 +26,7 @@ const mf = n => 440 * 2 ** ((n - 69) / 12);
 const CHORDS = [[57, 60, 64, 67], [53, 57, 60, 64], [57, 60, 62, 65], [56, 59, 62, 64]];   // Am7  Fmaj7  Dm7  E7
 const ROOTS = [45, 41, 38, 40];
 function startMusic() {
-  musicGain = actx.createGain(); musicGain.gain.value = musicOn ? 0.55 : 0;
+  musicGain = actx.createGain(); musicGain.gain.value = musicOn ? 0.45 : 0;
   // gritty saturation -> glue compressor -> dusty top end
   const shaper = actx.createWaveShaper(), curve = new Float32Array(512);
   for (let i = 0; i < 512; i++) { const x = i / 256 - 1; curve[i] = Math.tanh(x * 1.8) / Math.tanh(1.8); }
@@ -126,33 +126,64 @@ function sfx(freq, dur, type = 'square', vol = 0.06, slide = 0) {
   g.gain.value = vol; g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
   o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
 }
-// Impact: a low thud plus a short noise slap.
+// Hit sounds get their own bus with a limiter, so they cut through the music without clipping.
+let fxBus;
+function bus() {
+  if (!fxBus) {
+    const lim = actx.createDynamicsCompressor();
+    lim.threshold.value = -6; lim.ratio.value = 12; lim.attack.value = 0.001; lim.release.value = 0.08;
+    fxBus = actx.createGain(); fxBus.gain.value = 1;
+    fxBus.connect(lim); lim.connect(actx.destination);
+  }
+  return fxBus;
+}
+// Duck the music for a moment so a hit is heard clearly.
+function duck(t, amt = .45, len = .18) {
+  if (!musicGain || !musicOn) return;
+  const g = musicGain.gain, v = 0.45;
+  g.cancelScheduledValues(t); g.setValueAtTime(v * amt, t); g.linearRampToValueAtTime(v, t + len);
+}
+// Punch impact: a loud mid-range noise smack plus a short body thud, both in the range small speakers can play.
 function thump(f, dur, vol, nvol) {
-  if (!actx) return;
-  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
-  o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(40, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
-  if (!noiseBuf) return;
-  const n = actx.createBufferSource(), f2 = actx.createBiquadFilter(), g2 = actx.createGain();
-  n.buffer = noiseBuf; f2.type = 'bandpass'; f2.frequency.value = 1800; f2.Q.value = 0.8;
-  g2.gain.setValueAtTime(nvol, t); g2.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.7);
-  n.connect(f2); f2.connect(g2); g2.connect(actx.destination); n.start(t); n.stop(t + dur);
+  if (!actx || !noiseBuf) return;
+  const t = actx.currentTime, out = bus();
+  const n = actx.createBufferSource(), bp = actx.createBiquadFilter(), ng = actx.createGain();
+  n.buffer = noiseBuf; bp.type = 'bandpass'; bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(900, t + .06); bp.Q.value = .9;
+  ng.gain.setValueAtTime(nvol, t); ng.gain.exponentialRampToValueAtTime(0.001, t + .09);
+  n.connect(bp); bp.connect(ng); ng.connect(out); n.start(t, Math.random() * .5); n.stop(t + .1);
+  const o = actx.createOscillator(), og = actx.createGain();
+  o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * .35, t + dur);
+  og.gain.setValueAtTime(vol, t); og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(og); og.connect(out); o.start(t); o.stop(t + dur + .02);
+  duck(t);
 }
-// Grunt: a pitched voice buzz through a vowel-like filter, falling in pitch.
-function grunt(base, dur = 0.18, vol = 0.09) {
+// Grunt: a buzzing voice through two vowel formants ("uh"), with a little breath noise and a falling pitch.
+function grunt(base, dur = 0.2, vol = 0.5) {
   if (!actx) return;
-  const t = actx.currentTime, o = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
-  o.type = 'sawtooth'; o.frequency.setValueAtTime(base * 1.15, t); o.frequency.exponentialRampToValueAtTime(base * 0.7, t + dur);
-  f.type = 'bandpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(500, t + dur); f.Q.value = 2.5;
-  g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(f); f.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+  const t = actx.currentTime, out = bus(), g = actx.createGain();
+  g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  g.connect(out);
+  const o = actx.createOscillator();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(base * 1.25, t); o.frequency.exponentialRampToValueAtTime(base * .75, t + dur);
+  const vib = actx.createOscillator(), vg = actx.createGain(); vib.frequency.value = 28; vg.gain.value = base * .06;
+  vib.connect(vg); vg.connect(o.frequency);
+  for (const [fr, q, lv] of [[650, 4, 1], [1100, 5, .6], [2500, 6, .25]]) {
+    const f = actx.createBiquadFilter(), fg = actx.createGain();
+    f.type = 'bandpass'; f.frequency.value = fr * (base > 180 ? 1.18 : 1); f.Q.value = q; fg.gain.value = lv * 2.2;
+    o.connect(f); f.connect(fg); fg.connect(g);
+  }
+  if (noiseBuf) {
+    const n = actx.createBufferSource(), hp = actx.createBiquadFilter(), ng = actx.createGain();
+    n.buffer = noiseBuf; hp.type = 'bandpass'; hp.frequency.value = 1500; ng.gain.value = .25;
+    n.connect(hp); hp.connect(ng); ng.connect(g); n.start(t, Math.random() * .5); n.stop(t + dur);
+  }
+  o.start(t); vib.start(t); o.stop(t + dur + .02); vib.stop(t + dur + .02);
 }
-const GRUNT_PITCH = { hero_m: 120, hero_f: 230, grunt: 100, punk: 150, boss: 70 };
+const GRUNT_PITCH = { hero_m: 130, hero_f: 240, grunt: 115, punk: 160, boss: 90 };
 const S = {
-  punch: () => { sfx(220, .08, 'square', .05, -120); thump(180, .1, .18, .12); },
-  heavy: () => { sfx(110, .18, 'sawtooth', .07, -70); sfx(70, .2, 'square', .05); thump(130, .2, .3, .2); },
-  hurt:  (type, dead) => grunt(GRUNT_PITCH[type] || 110, dead ? .4 : .18, dead ? .12 : .09),
+  punch: () => thump(320, .12, .45, .9),
+  heavy: () => { thump(240, .2, .6, 1); sfx(160, .16, 'sawtooth', .06, -80); },
+  hurt:  (type, dead) => grunt(GRUNT_PITCH[type] || 110, dead ? .45 : .2, dead ? .6 : .5),
   swing: () => sfx(500, .06, 'triangle', .03, -250),
   jump:  () => sfx(260, .12, 'square', .04, 300),
   pickup:() => { sfx(660, .08); setTimeout(() => sfx(990, .12), 80); },
