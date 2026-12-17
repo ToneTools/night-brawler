@@ -255,10 +255,12 @@ function updatePlayer() {
       p.state = dx || dy ? 'walk' : 'idle';
       if (hit('z', ' ', 'arrowup')) { p.vz = 4; p.state = 'jump'; p.jumpAtk = false; S.jump(); }
     } else p.state = 'jump';
-    const punchK = hit('j', 'x'), kickK = hit('k', 'v');
-    if (punchK || kickK) {
+    const punchK = hit('j', 'x'), kickK = hit('k', 'v'), upperK = hit('u');
+    if (punchK || kickK || upperK) {
       if (!onGround) { if (!p.jumpAtk) { p.jumpAtk = true; p.atk = 'jkick'; p.hitSet = new Set(); S.swing(); } }
-      else if (kickK) {
+      else if (upperK) {
+        p.state = 'attack'; p.atk = 'uppercut'; p.hitSet = new Set(); p.vx = p.vy = 0; p.timer = 20; p.combo = 0; S.swing();
+      } else if (kickK) {
         p.state = 'attack'; p.atk = 'kick'; p.hitSet = new Set(); p.vx = p.vy = 0; p.timer = 16; p.combo = 0; S.swing();
       } else {
         p.state = 'attack'; p.hitSet = new Set(); p.vx = p.vy = 0; p.timer = 14;
@@ -274,13 +276,15 @@ function updatePlayer() {
   // attack resolution
   if (p.state === 'attack') {
     p.vx = p.vy = 0;
-    const kick = p.atk === 'kick', fin = p.atk === 'finisher', wp = !kick && p.weapon && WEAPONS[p.weapon.kind];
-    const active = kick ? p.timer === 9 : fin ? p.timer === 11 : p.atk === 'stab' ? p.timer === 5 : p.timer === 8;
-    if (active) for (const e of enemies) if (!p.hitSet.has(e) && attackBox(p, kick ? 30 : wp ? wp.reach : 26, 14)(e)) {
+    const kick = p.atk === 'kick', upper = p.atk === 'uppercut', fin = p.atk === 'finisher', wp = !kick && !upper && p.weapon && WEAPONS[p.weapon.kind];
+    const active = upper ? p.timer === 12 : kick ? p.timer === 9 : fin ? p.timer === 11 : p.atk === 'stab' ? p.timer === 5 : p.timer === 8;
+    if (active && upper) p.vz = 2; // hop into the punch
+    if (active) for (const e of enemies) if (!p.hitSet.has(e) && attackBox(p, upper ? 24 : kick ? 30 : wp ? wp.reach : 26, 14, upper ? 40 : 28)(e)) {
       p.hitSet.add(e);
-      const dmg = kick ? 9 : wp ? wp.dmg + (fin ? 4 : 0) : (fin ? 12 : 6);
-      if (dealDamage(p, e, dmg, kick ? 2.5 : fin ? 3 : 1.2, fin)) {
-        (fin || wp ? S.heavy : S.punch)();
+      const dmg = upper ? 11 : kick ? 9 : wp ? wp.dmg + (fin ? 4 : 0) : (fin ? 12 : 6);
+      if (dealDamage(p, e, dmg, upper ? .8 : kick ? 2.5 : fin ? 3 : 1.2, fin || upper)) {
+        if (upper) e.vz = 5.5; // launch the enemy upward
+        (fin || upper || wp ? S.heavy : S.punch)();
         if (p.weapon && --p.weapon.uses <= 0) { p.weapon = null; S.broke(); }
       }
     }
@@ -452,6 +456,8 @@ function drawChar(e) {
     const prog = e.state === 'special' ? .5 : (e.timer > (e.atk === 'stab' ? 5 : 8) ? 0 : 1);
     if (e.state === 'special') {
       px(-22, -30, 44, 6, t.skin); ctx.globalAlpha = .35; px(-26, -30, 52, 10, '#fff'); ctx.globalAlpha = 1;
+    } else if (e === player && e.atk === 'uppercut') {
+      const up = e.timer > 12 ? 0 : 1; px(4, -32 - up * 8, 4, 12 + up * 8, t.skin); px(3, -39 - up * 8, 6, 7, t.skin);
     } else if (e === player && e.atk === 'finisher' || e.big) { px(6, -26, 16 + prog * 8, 5, t.skin); px(20 + prog * 8, -27, 6, 7, t.skin); }
     else { px(5, -25, 12 + prog * 6, 4, t.skin); px(15 + prog * 6, -26, 5, 6, t.skin); }
   } else {
@@ -460,9 +466,9 @@ function drawChar(e) {
   if (e === player && e.weapon && e.state !== 'special') {
     const w = WEAPONS[e.weapon.kind];
     if (e.weapon.kind === 'knife') {
-      if (e.state === 'attack' && e.atk !== 'kick') drawKnife(px, 12 + (e.timer > 5 ? 0 : 8), -26);
+      if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') drawKnife(px, 12 + (e.timer > 5 ? 0 : 8), -26);
       else drawKnife(px, 9, -19);
-    } else if (e.state === 'attack' && e.atk !== 'kick') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
+    } else if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
     else { px(9, -24 - w.len, 3, w.len, w.col); px(9, -25, 3, 5, '#3a2a1a'); }
   }
   if (e.state === 'jump' && e.jumpAtk) px(5, -10, 20, 5, t.pants), px(22, -11, 6, 7, '#111');
@@ -504,7 +510,7 @@ function render() {
     ctx.font = '8px monospace'; ctx.fillStyle = '#ddd'; ctx.textAlign = 'center';
     ctx.fillText('LEFT/RIGHT move   W/S walk up/down   UP jump   DOWN duck', W / 2, 160);
     ctx.fillText('J punch (3-hit combo)   K kick   J/K in air: flying kick   L special', W / 2, 172);
-    ctx.fillText('Walk over weapons to grab them   M: music on/off', W / 2, 184);
+    ctx.fillText('U uppercut   Walk over weapons to grab them   M: music', W / 2, 184);
     ctx.textAlign = 'left';
     return;
   }
