@@ -1,0 +1,529 @@
+// Night Brawler - a small Streets of Rage style beat 'em up.
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 384, H = 216, FLOOR_TOP = 138, FLOOR_BOT = 208, STAGE_LEN = 1800;
+
+// ---------- input ----------
+const keys = {}, pressed = {};
+addEventListener('keydown', e => {
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  const k = e.key.toLowerCase();
+  if (!keys[k]) pressed[k] = true;
+  keys[k] = true; initAudio();
+  if (k === 'm' && musicGain) { musicOn = !musicOn; musicGain.gain.value = musicOn ? 0.6 : 0; }
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+const down = (...ks) => ks.some(k => keys[k]);
+const hit = (...ks) => ks.some(k => pressed[k]);
+
+// ---------- audio ----------
+let actx, musicGain, dlyIn, noiseBuf, musicOn = true, nextT = 0, mstep = 0;
+function initAudio() {
+  if (actx === undefined) { try { actx = new AudioContext(); startMusic(); } catch (e) { actx = null; } }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+// Lofi: slow, swung, warm electric-piano chords, soft drums, vinyl crackle, echo.
+const mf = n => 440 * 2 ** ((n - 69) / 12);
+const CHORDS = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]]; // Fmaj7 Em7 Dm7 Cmaj7
+const ROOTS = [41, 40, 38, 36], PENT = [65, 67, 69, 72, 74, 77, 79];
+function startMusic() {
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
+  musicGain = actx.createGain(); musicGain.gain.value = musicOn ? 0.6 : 0;
+  musicGain.connect(lp); lp.connect(actx.destination);
+  const dly = actx.createDelay(); dly.delayTime.value = 0.49;
+  const fb = actx.createGain(); fb.gain.value = 0.35;
+  const dlp = actx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 1500;
+  dlyIn = actx.createGain(); dlyIn.connect(dly); dly.connect(dlp); dlp.connect(fb); fb.connect(dly); dlp.connect(musicGain);
+  noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+  const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  // vinyl crackle loop
+  const cb = actx.createBuffer(1, actx.sampleRate * 4, actx.sampleRate), cd = cb.getChannelData(0);
+  for (let i = 0; i < cd.length; i++) cd[i] = Math.random() < 0.0008 ? (Math.random() * 2 - 1) : (Math.random() * 2 - 1) * 0.02;
+  const cs = actx.createBufferSource(); cs.buffer = cb; cs.loop = true;
+  const chp = actx.createBiquadFilter(); chp.type = 'highpass'; chp.frequency.value = 1200;
+  const cg = actx.createGain(); cg.gain.value = 0.12;
+  cs.connect(chp); chp.connect(cg); cg.connect(musicGain); cs.start();
+  nextT = actx.currentTime + 0.15;
+  setInterval(scheduleMusic, 60);
+}
+function tone(f, t, dur, type, vol, send = 0) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = f; o.detune.value = (Math.random() - .5) * 16;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(musicGain);
+  if (send) { const s = actx.createGain(); s.gain.value = send; g.connect(s); s.connect(dlyIn); }
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function drum(t, kind, vol) {
+  if (kind === 'kick') {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    o.connect(g); g.connect(musicGain); o.start(t); o.stop(t + 0.3); return;
+  }
+  const n = actx.createBufferSource(); n.buffer = noiseBuf;
+  const f = actx.createBiquadFilter(), g = actx.createGain();
+  f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1800 : 7000;
+  const d = kind === 'snare' ? 0.16 : 0.04;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  n.connect(f); f.connect(g); g.connect(musicGain); n.start(t); n.stop(t + d + 0.02);
+}
+function scheduleMusic() {
+  if (!actx || actx.state !== 'running') return;
+  const spb = 60 / 74 / 2;
+  while (nextT < actx.currentTime + 0.3) {
+    const bar = Math.floor(mstep / 8) % 4, s = mstep % 8, t = nextT + (s % 2 ? spb * 0.25 : 0);
+    if (s === 0 || (s === 3 && Math.random() < .8) || (s === 6 && Math.random() < .3))
+      CHORDS[bar].forEach(n => { tone(mf(n), t, s === 0 ? 1.8 : .6, 'triangle', .05, .25); tone(mf(n + 12), t, s === 0 ? 1.2 : .4, 'sine', .018, .2); });
+    if (s === 0 || s === 4) tone(mf(ROOTS[bar]), t, s === 0 ? 1.0 : .6, 'sine', .22);
+    if (s === 0 || (s === 3 && Math.random() < .7) || s === 5) drum(t, 'kick', .45);
+    if (s === 2 || s === 6) drum(t, 'snare', .14);
+    drum(t, 'hat', s % 2 ? .012 : .028);
+    if (s % 2 === 0 && Math.random() < .28) tone(mf(PENT[Math.floor(Math.random() * PENT.length)]), t, 1.1, 'sine', .06, .5);
+    mstep++; nextT += spb;
+  }
+}
+function sfx(freq, dur, type = 'square', vol = 0.06, slide = 0) {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = freq;
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), actx.currentTime + dur);
+  g.gain.value = vol; g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+  o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+}
+const S = {
+  punch: () => sfx(220, .08, 'square', .07, -120),
+  heavy: () => { sfx(110, .18, 'sawtooth', .09, -70); sfx(70, .2, 'square', .07); },
+  swing: () => sfx(500, .06, 'triangle', .03, -250),
+  jump:  () => sfx(260, .12, 'square', .04, 300),
+  pickup:() => { sfx(660, .08); setTimeout(() => sfx(990, .12), 80); },
+  die:   () => sfx(200, .4, 'sawtooth', .08, -170),
+  special:()=> sfx(150, .35, 'sawtooth', .09, 500),
+  broke: () => sfx(300, .25, 'sawtooth', .08, -240),
+};
+
+// ---------- helpers ----------
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rect = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
+
+// ---------- background ----------
+const buildings = [];
+for (let x = -20; x < STAGE_LEN + 400; ) {
+  const w = 30 + Math.floor(rnd() * 40), h = 50 + Math.floor(rnd() * 60);
+  const wins = [];
+  for (let wy = 8; wy < h - 6; wy += 10) for (let wx = 4; wx < w - 6; wx += 8) if (rnd() > .45) wins.push([wx, wy, rnd() > .8]);
+  buildings.push({ x, w, h, wins, col: rnd() > .5 ? '#1c1236' : '#241846' });
+  x += w + Math.floor(rnd() * 6);
+}
+const signs = [[260, 70, 'BAR', '#ff3c8e'], [700, 60, 'HOTEL', '#35e0ff'], [1150, 66, 'NEON', '#ffd23c'], [1500, 62, 'CLUB', '#ff3c8e']];
+
+function drawBackground(cam, t) {
+  const g = ctx.createLinearGradient(0, 0, 0, FLOOR_TOP);
+  g.addColorStop(0, '#0b0620'); g.addColorStop(1, '#4a1a5e');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, FLOOR_TOP);
+  rect(300, 18, 14, 14, '#f4e9c8'); rect(303, 18, 11, 11, '#0f0828'); // moon crescent
+  // far skyline (slow)
+  for (const b of buildings) {
+    const bx = b.x - cam * 0.5;
+    if (bx > W || bx + b.w < 0) continue;
+    rect(bx, FLOOR_TOP - b.h, b.w, b.h, b.col);
+    for (const [wx, wy, lit] of b.wins) rect(bx + wx, FLOOR_TOP - b.h + wy, 3, 4, lit ? '#ffe27a' : '#3a2a66');
+  }
+  // storefront strip
+  rect(0, FLOOR_TOP - 22, W, 22, '#120a26');
+  for (const [sx, sy, txt, col] of signs) {
+    const x = sx - cam * 0.9;
+    if (x < -80 || x > W) continue;
+    rect(x - 2, FLOOR_TOP - 40, 58, 18, '#0a0518');
+    ctx.fillStyle = col; ctx.font = 'bold 12px monospace';
+    ctx.globalAlpha = .75 + .25 * Math.sin(t / 15 + sx);
+    ctx.fillText(txt, x + 4, FLOOR_TOP - 26); ctx.globalAlpha = 1;
+  }
+  for (let x = -((cam * 0.9) % 64); x < W; x += 64) { rect(x, FLOOR_TOP - 20, 20, 20, '#1d1240'); rect(x + 3, FLOOR_TOP - 17, 14, 17, '#2b1a5c'); }
+  // street
+  rect(0, FLOOR_TOP, W, H - FLOOR_TOP, '#2a2234');
+  rect(0, FLOOR_TOP, W, 4, '#6a5a7a');
+  rect(0, FLOOR_TOP + 4, W, 2, '#171121');
+  for (let x = -(cam % 48); x < W; x += 48) rect(x, 172, 24, 2, '#8a7a5a');
+  for (let x = -(cam % 24); x < W; x += 24) rect(x, FLOOR_BOT + 4, 12, 1, '#3a3046');
+  // street lamps
+  for (let lx = 100; lx < STAGE_LEN + 300; lx += 360) {
+    const x = lx - cam;
+    if (x < -20 || x > W + 20) continue;
+    rect(x, FLOOR_TOP - 60, 2, 62, '#0d0818'); rect(x - 8, FLOOR_TOP - 62, 18, 3, '#0d0818'); rect(x - 8, FLOOR_TOP - 59, 6, 3, '#ffe9a0');
+    ctx.globalAlpha = .08; ctx.fillStyle = '#ffe9a0';
+    ctx.beginPath(); ctx.moveTo(x - 8, FLOOR_TOP - 56); ctx.lineTo(x - 30, FLOOR_TOP + 20); ctx.lineTo(x + 14, FLOOR_TOP + 20); ctx.fill(); ctx.globalAlpha = 1;
+  }
+}
+
+// ---------- entities ----------
+const TYPES = {
+  hero_m: { hp: 100, speed: 1.4, skin: '#f0b080', shirt: '#2a6cff', pants: '#2b2b55', hair: '#5a3418', band: '#ff3c3c' },
+  hero_f: { hp: 100, speed: 1.45, skin: '#f4bc98', shirt: '#ff4fa0', pants: '#3a2a6a', hair: '#2a1450', band: '#35e0ff', long: true, skirt: '#ff4fa0' },
+  grunt:  { hp: 30, speed: .7, dmg: 6, skin: '#e0a070', shirt: '#b83030', pants: '#3a3a3a', hair: '#111', band: '#222', score: 100 },
+  punk:   { hp: 45, speed: 1.0, dmg: 8, skin: '#d8a078', shirt: '#2fa84f', pants: '#222', hair: '#ff3c8e', band: '#ff3c8e', score: 200 },
+  boss:   { hp: 220, speed: .8, dmg: 16, skin: '#c88a60', shirt: '#6a1a8a', pants: '#111', hair: '#ddd', band: '#ffd23c', score: 2000, big: true },
+};
+const WEAPONS = {
+  bat:   { name: 'BAT',   dmg: 10, reach: 34, uses: 12, len: 18, col: '#c8883a' },
+  knife: { name: 'KNIFE', dmg: 8,  reach: 28, uses: 15, len: 10, col: '#d8e4f0' },
+  pipe:  { name: 'PIPE',  dmg: 13, reach: 36, uses: 8,  len: 20, col: '#8a96a8' },
+};
+const WEAPON_SPOTS = [[330, 'bat'], [640, 'pipe'], [980, 'knife'], [1300, 'bat']];
+function mk(type, x, y) {
+  const t = TYPES[type];
+  return { type, t, x, y, z: 0, vx: 0, vy: 0, vz: 0, face: -1, hp: t.hp, maxhp: t.hp, state: 'idle', timer: 0, anim: 0,
+           hurtT: 0, cd: 30 + Math.random() * 60, combo: 0, comboT: 0, hitSet: null, flash: 0, big: !!t.big };
+}
+
+let game, player, enemies, items, fx, cam = 0, camMax, wave, tick = 0, state = 'title', msgT = 0, choice = 0, straggleT = 400;
+const WAVES = [
+  { at: 200,  list: ['grunt', 'grunt'] },
+  { at: 520,  list: ['grunt', 'punk', 'grunt'] },
+  { at: 880,  list: ['punk', 'grunt', 'punk', 'grunt'] },
+  { at: 1200, list: ['punk', 'punk', 'grunt', 'grunt', 'punk'] },
+  { at: 1416, list: ['boss', 'grunt', 'grunt'], boss: true },
+];
+
+function startGame() {
+  player = mk(choice === 0 ? 'hero_m' : 'hero_f', 60, 175); player.face = 1; player.weapon = null;
+  enemies = []; items = WEAPON_SPOTS.map(([x, kind]) => ({ x, y: FLOOR_TOP + 14 + Math.random() * 45, kind })); fx = []; cam = 0; camMax = WAVES[0].at; wave = 0; tick = 0;
+  game = { score: 0, lives: 3, locked: false, msg: '' };
+  state = 'play';
+}
+
+function spawnWave() {
+  const w = WAVES[wave];
+  w.list.forEach((type, i) => {
+    const fromLeft = i % 2 === 0 && wave > 0;
+    const e = mk(type, cam + (fromLeft ? -20 - i * 14 : W + 20 + i * 14), FLOOR_TOP + 12 + Math.random() * (FLOOR_BOT - FLOOR_TOP - 14));
+    e.cd = 40 + i * 25; enemies.push(e);
+  });
+  game.locked = true;
+}
+
+// ---------- combat ----------
+function dealDamage(att, tgt, dmg, knock, kd) {
+  if (tgt.state === 'down' || tgt.state === 'dead' || tgt.inv > 0) return false;
+  tgt.hp -= dmg; tgt.flash = 6;
+  tgt.face = att.x < tgt.x ? -1 : 1;
+  tgt.vx = att.face * knock; tgt.hitSet = null;
+  if (tgt.hp <= 0 || kd) {
+    tgt.state = 'down'; tgt.vz = 3.2; tgt.vx = att.face * (knock + 1.2); tgt.timer = 70;
+    if (tgt.hp <= 0) {
+      tgt.hp = 0; tgt.dead = true;
+      if (tgt !== player) {
+        game.score += 1; S.die();
+        const r = Math.random();
+        if (r < .3 || tgt.type === 'boss') items.push({ x: tgt.x, y: tgt.y, kind: 'apple' });
+        else if (r < .5) items.push({ x: tgt.x, y: tgt.y, kind: Object.keys(WEAPONS)[Math.floor(Math.random() * 3)] });
+      }
+    }
+  } else { tgt.state = 'hurt'; tgt.timer = 16; }
+  fx.push({ x: (att.x + tgt.x) / 2, y: tgt.y, z: tgt.z + (tgt.big ? 34 : 24), t: 8 });
+  return true;
+}
+
+function attackBox(e, reach, depth, zr = 28) {
+  return o => Math.abs(o.y - e.y) < depth && Math.abs((o.z) - (e.z)) < zr &&
+              (o.x - e.x) * e.face > -4 && Math.abs(o.x - e.x) < reach;
+}
+
+// ---------- update ----------
+function updatePlayer() {
+  const p = player;
+  p.anim++; if (p.flash > 0) p.flash--; if (p.inv > 0) p.inv--;
+  if (p.comboT > 0 && --p.comboT === 0) p.combo = 0;
+  const onGround = p.z <= 0;
+  const free = p.state === 'idle' || p.state === 'walk' || p.state === 'jump';
+
+  if (free) {
+    let dx = (down('arrowright', 'd') ? 1 : 0) - (down('arrowleft', 'a') ? 1 : 0);
+    let dy = (down('arrowdown', 's') ? 1 : 0) - (down('arrowup', 'w') ? 1 : 0);
+    if (onGround) {
+      p.vx = dx * p.t.speed; p.vy = dy * p.t.speed * .7;
+      if (dx) p.face = dx;
+      p.state = dx || dy ? 'walk' : 'idle';
+      if (hit('k', 'z', ' ')) { p.vz = 4; p.state = 'jump'; p.jumpAtk = false; S.jump(); }
+    } else p.state = 'jump';
+    if (hit('j', 'x')) {
+      if (!onGround) { if (!p.jumpAtk) { p.jumpAtk = true; p.atk = 'jkick'; p.hitSet = new Set(); S.swing(); } }
+      else {
+        p.state = 'attack'; p.hitSet = new Set(); p.vx = p.vy = 0; p.timer = 14;
+        p.atk = p.combo >= 2 ? 'finisher' : 'punch'; if (p.atk === 'finisher') p.timer = 20;
+        p.combo = (p.combo + 1) % 3; p.comboT = 30; S.swing();
+      }
+    }
+    if (hit('l', 'c') && p.hp > 15 && onGround) {
+      p.state = 'special'; p.timer = 24; p.hitSet = new Set(); p.hp -= 8; p.inv = 30; p.vx = p.vy = 0; S.special();
+    }
+  }
+  // attack resolution
+  if (p.state === 'attack') {
+    p.vx = p.vy = 0;
+    const fin = p.atk === 'finisher', wp = p.weapon && WEAPONS[p.weapon.kind];
+    const active = fin ? p.timer === 11 : p.timer === 8;
+    if (active) for (const e of enemies) if (!p.hitSet.has(e) && attackBox(p, wp ? wp.reach : 26, 14)(e)) {
+      p.hitSet.add(e);
+      const dmg = wp ? wp.dmg + (fin ? 4 : 0) : (fin ? 12 : 6);
+      if (dealDamage(p, e, dmg, fin ? 3 : 1.2, fin)) {
+        (fin || wp ? S.heavy : S.punch)();
+        if (p.weapon && --p.weapon.uses <= 0) { p.weapon = null; S.broke(); }
+      }
+    }
+    if (--p.timer <= 0) p.state = 'idle';
+  } else if (p.state === 'special') {
+    if (p.timer === 14) for (const e of enemies) if (Math.abs(e.x - p.x) < 40 && Math.abs(e.y - p.y) < 22) {
+      p.face = e.x < p.x ? -1 : 1; dealDamage(p, e, 14, 3, true); S.heavy();
+    }
+    if (--p.timer <= 0) p.state = 'idle';
+  } else if (p.state === 'jump' && p.atk === 'jkick' && p.jumpAtk) {
+    for (const e of enemies) if (!p.hitSet.has(e) && attackBox(p, 24, 14, 30)(e)) {
+      p.hitSet.add(e); if (dealDamage(p, e, 9, 2, true)) S.heavy();
+    }
+  } else if (p.state === 'hurt') { if (--p.timer <= 0) p.state = 'idle'; }
+  else if (p.state === 'down') {
+    if (p.z <= 0 && p.vz <= 0) {
+      if (p.dead) { if (--p.timer < -40) { if (--game.lives > 0) { p.hp = p.maxhp; p.dead = false; p.state = 'idle'; p.inv = 120; p.x = clamp(p.x, cam + 20, cam + W - 20); } else state = 'over'; } }
+      else if (--p.timer <= 0) { p.state = 'idle'; p.inv = 60; }
+    }
+  }
+  if (p.state !== 'jump' && p.state !== 'down' && p.z <= 0) { p.jumpAtk = false; p.atk = null; }
+  physics(p);
+  p.x = clamp(p.x, cam + 10, cam + W - 10);
+  if (state !== 'play') return;
+  // pickups
+  for (const it of items) if (!it.gone && Math.abs(it.x - p.x) < 14 && Math.abs(it.y - p.y) < 10) {
+    it.gone = true; S.pickup();
+    if (it.kind === 'apple') p.hp = Math.min(p.maxhp, p.hp + 35);
+    else p.weapon = { kind: it.kind, uses: WEAPONS[it.kind].uses };
+  }
+  items = items.filter(i => !i.gone);
+}
+
+function physics(e) {
+  e.x += e.vx; e.y = clamp(e.y + e.vy, FLOOR_TOP + 4, FLOOR_BOT);
+  if (e.z > 0 || e.vz > 0) {
+    e.z += e.vz; e.vz -= .22;
+    if (e.z <= 0) { e.z = 0; e.vz = 0; if (e.state === 'down') e.vx *= .3; }
+  }
+  if (e.state === 'down') e.vx *= .96;
+  else if (e.state === 'hurt') e.vx *= .8;
+}
+
+function updateEnemy(e) {
+  e.anim++; if (e.flash > 0) e.flash--;
+  const p = player, t = e.t;
+  if (e.state === 'down') {
+    physics(e);
+    if (e.z <= 0 && --e.timer <= 0) { if (e.dead) e.remove = true; else { e.state = 'idle'; e.cd = 30; } }
+    if (e.dead && e.z <= 0 && e.timer % 6 < 3 && e.timer < 30) e.blink = true;
+    return;
+  }
+  if (e.state === 'hurt') { physics(e); if (--e.timer <= 0) { e.state = 'idle'; e.cd = 20; } return; }
+  if (e.state === 'attack') {
+    e.vx = e.vy = 0;
+    if (e.timer === 8 && p.state !== 'down' && !p.dead) {
+      const box = attackBox(e, e.big ? 32 : 24, 12);
+      if (box(p) && dealDamage(e, p, t.dmg, 1.5, false)) S.punch();
+    }
+    if (--e.timer <= 0) { e.state = 'idle'; e.cd = 50 + Math.random() * 50; }
+    return;
+  }
+  // chase
+  const slot = e.slot ?? (e.slot = (Math.random() < .5 ? -1 : 1) * (22 + Math.random() * 10));
+  const tx = p.x + slot, ty = p.y;
+  const dx = tx - e.x, dy = ty - e.y;
+  e.vx = Math.abs(dx) > 3 ? Math.sign(dx) * t.speed : 0;
+  e.vy = Math.abs(dy) > 3 ? Math.sign(dy) * t.speed * .6 : 0;
+  e.face = p.x < e.x ? -1 : 1;
+  e.state = e.vx || e.vy ? 'walk' : 'idle';
+  if (e.cd > 0) e.cd--;
+  if (e.cd <= 0 && Math.abs(p.x - e.x) < 30 && Math.abs(p.y - e.y) < 10 && !p.dead && p.state !== 'down') {
+    // only 2 enemies attack at once
+    if (enemies.filter(o => o.state === 'attack').length < 2) { e.state = 'attack'; e.timer = e.big ? 24 : 18; e.vx = e.vy = 0; S.swing(); }
+  }
+  physics(e);
+}
+
+function update() {
+  tick++;
+  if (state === 'title' || state === 'over' || state === 'win') {
+    if (hit('enter', ' ', 'j')) state = 'select';
+    return;
+  }
+  if (state === 'select') {
+    if (hit('arrowleft', 'a', '1')) { choice = 0; sfx(500, .05); }
+    if (hit('arrowright', 'd', '2')) { choice = 1; sfx(600, .05); }
+    if (hit('enter', ' ', 'j')) startGame();
+    return;
+  }
+  updatePlayer();
+  enemies.forEach(updateEnemy);
+  enemies = enemies.filter(e => !e.remove);
+  fx.forEach(f => f.t--); fx = fx.filter(f => f.t > 0);
+  // wave logic
+  if (!game.locked && wave < WAVES.length && player.x >= WAVES[wave].at - 40 && cam >= WAVES[wave].at - 1) spawnWave();
+  if (game.locked && enemies.length === 0) {
+    game.locked = false; wave++;
+    if (wave >= WAVES.length) { state = 'win'; }
+    else { camMax = WAVES[wave].at; msgT = 180; }
+  }
+  // lone opponents wander in while you walk the street
+  if (!game.locked && wave < WAVES.length && cam < camMax - 60 && --straggleT <= 0) {
+    straggleT = 360 + Math.random() * 300;
+    if (enemies.length < 2) {
+      const left = Math.random() < .35;
+      const e = mk(wave > 1 && Math.random() < .5 ? 'punk' : 'grunt', left ? cam - 20 : cam + W + 20, FLOOR_TOP + 12 + Math.random() * 50);
+      enemies.push(e);
+    }
+  }
+  // camera
+  if (!game.locked) {
+    const target = clamp(player.x - W * .42, cam, camMax);
+    cam += clamp(target - cam, 0, 2);
+  }
+}
+
+// ---------- drawing ----------
+function drawChar(e) {
+  const t = e.t, s = e.big ? 1.3 : 1;
+  const x = Math.round(e.x - cam), gy = Math.round(e.y), f = e.face;
+  // shadow
+  ctx.globalAlpha = .4; rect(x - 8 * s, gy - 1, 16 * s, 3, '#000'); ctx.globalAlpha = 1;
+  if (e.blink && tick % 4 < 2) return;
+  if (e.inv > 0 && tick % 6 < 3 && e === player) return;
+  const by = gy - Math.round(e.z);
+  const px = (ox, oy, w, h, c) => rect(x + (f > 0 ? ox : -ox - w) * s, by + oy * s, Math.ceil(w * s), Math.ceil(h * s), e.flash > 0 ? '#fff' : c);
+
+  if (e.state === 'down') {
+    const air = e.z > 0;
+    if (air) { // tumbling
+      px(-12, -14, 24, 8, t.shirt); px(-16, -16, 8, 8, t.skin); px(8, -12, 8, 6, t.pants); px(-18, -17, 6, 4, t.hair);
+    } else {
+      px(-14, -7, 26, 7, t.shirt); px(-20, -9, 8, 8, t.skin); px(-21, -10, 7, 3, t.hair); px(12, -6, 8, 6, t.pants);
+    }
+    return;
+  }
+  const walk = e.state === 'walk' ? Math.floor(e.anim / 8) % 2 : 0;
+  const bob = e.state === 'idle' ? Math.floor(e.anim / 24) % 2 : 0;
+  let legA = walk ? 3 : 0, legB = walk ? -3 : 0;
+  if (e.z > 0) { legA = 4; legB = -2; }
+  if (t.long) px(-9 + (walk ? 1 : 0), -37 + bob, 5, 20, t.hair); // long hair behind
+  // legs
+  px(-5 + legA, -12, 4, 12, t.pants); px(1 + legB, -12, 4, 12, t.pants);
+  px(-5 + legA, -2, 5, 2, '#111'); px(1 + legB, -2, 5, 2, '#111');
+  // torso
+  const sway = e.state === 'hurt' ? -2 : 0;
+  px(-6 + sway, -26 + bob, 12, 15, t.shirt);
+  px(-6 + sway, -13 + bob, 12, 2, '#222');
+  if (t.skirt) px(-7 + sway, -13 + bob, 14, 5, t.skirt);
+  // head
+  px(-4 + sway, -37 + bob, 9, 10, t.skin);
+  px(-5 + sway, -39 + bob, 10, 4, t.hair);
+  px(-5 + sway, -33 + bob, 10, 2, t.band);
+  px(2 + sway, -34 + bob, 2, 2, '#111');
+  // arms
+  let armX = 4, armY = -24, aw = 4, ah = 9;
+  const atk = e === player ? (e.state === 'attack' || e.state === 'special') : e.state === 'attack';
+  if (atk) {
+    const prog = e.state === 'special' ? .5 : (e.timer > 8 ? 0 : 1);
+    if (e.state === 'special') {
+      px(-22, -30, 44, 6, t.skin); ctx.globalAlpha = .35; px(-26, -30, 52, 10, '#fff'); ctx.globalAlpha = 1;
+    } else if (e === player && e.atk === 'finisher' || e.big) { px(6, -26, 16 + prog * 8, 5, t.skin); px(20 + prog * 8, -27, 6, 7, t.skin); }
+    else { px(5, -25, 12 + prog * 6, 4, t.skin); px(15 + prog * 6, -26, 5, 6, t.skin); }
+  } else {
+    px(armX, armY + (walk ? -2 : 0), aw, ah, t.skin); px(-8, armY + (walk ? 2 : 0), aw, ah, t.skin);
+  }
+  if (e === player && e.weapon && e.state !== 'special') {
+    const w = WEAPONS[e.weapon.kind];
+    if (e.state === 'attack') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
+    else { px(9, -24 - w.len, 3, w.len, w.col); px(9, -25, 3, 5, '#3a2a1a'); }
+  }
+  if (e.state === 'jump' && e.jumpAtk) px(5, -10, 20, 5, t.pants), px(22, -11, 6, 7, '#111');
+}
+
+function drawHUD() {
+  ctx.font = 'bold 9px monospace';
+  ctx.fillStyle = '#ffe27a'; ctx.fillText('P1', 8, 14);
+  rect(24, 7, 82, 9, '#000'); rect(25, 8, 80, 7, '#5a0f1f');
+  rect(25, 8, Math.round(80 * player.hp / player.maxhp), 7, player.hp > 30 ? '#ffd23c' : '#ff3c3c');
+  ctx.fillStyle = '#fff'; ctx.fillText('x' + Math.max(0, game.lives), 112, 15);
+  ctx.textAlign = 'right'; ctx.fillText('TAKEDOWNS ' + game.score, W - 8, 14); ctx.textAlign = 'left';
+  if (player.weapon) { ctx.fillStyle = '#35e0ff'; ctx.fillText(WEAPONS[player.weapon.kind].name + ' x' + player.weapon.uses, 24, 28); }
+  const boss = enemies.find(e => e.type === 'boss');
+  if (boss) {
+    ctx.fillStyle = '#ff7ab8'; ctx.fillText('BOSS', W - 130, 30);
+    rect(W - 104, 23, 96, 9, '#000'); rect(W - 103, 24, 94, 7, '#3a0f4a'); rect(W - 103, 24, Math.round(94 * boss.hp / boss.maxhp), 7, '#c93cff');
+  }
+  if (!game.locked && state === 'play' && wave < WAVES.length && tick % 60 < 40 && (msgT > 0 || wave > 0 || cam > 100)) {
+    ctx.fillStyle = '#ffe27a'; ctx.font = 'bold 14px monospace'; ctx.fillText('GO >>', W - 60, 100);
+  }
+  if (msgT > 0) msgT--;
+}
+
+function centerText(txt, y, size, col) {
+  ctx.font = `bold ${size}px monospace`; ctx.textAlign = 'center';
+  ctx.fillStyle = '#000'; ctx.fillText(txt, W / 2 + 1, y + 1);
+  ctx.fillStyle = col; ctx.fillText(txt, W / 2, y); ctx.textAlign = 'left';
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  if (state === 'title') {
+    drawBackground((tick * .3) % 400, tick);
+    centerText('NIGHT BRAWLER', 80, 28, '#ff3c8e');
+    centerText('NIGHT BRAWLER', 79, 28, '#ffd23c');
+    centerText('The streets are yours.', 98, 10, '#fff');
+    if (tick % 60 < 40) centerText('PRESS ENTER', 130, 12, '#35e0ff');
+    ctx.font = '8px monospace'; ctx.fillStyle = '#ddd'; ctx.textAlign = 'center';
+    ctx.fillText('ARROWS/WASD move   J punch (3-hit combo)   K jump', W / 2, 160);
+    ctx.fillText('J in air: flying kick   L: special (costs health)', W / 2, 172);
+    ctx.fillText('Walk over weapons to grab them   M: music on/off', W / 2, 184);
+    ctx.textAlign = 'left';
+    return;
+  }
+  if (state === 'select') {
+    drawBackground((tick * .3) % 400, tick);
+    centerText('CHOOSE YOUR FIGHTER', 36, 14, '#ffd23c');
+    [['MALE', 96, 'hero_m'], ['FEMALE', 288, 'hero_f']].forEach(([label, cx, ty], i) => {
+      const sel = choice === i;
+      if (!previews[i]) previews[i] = mk(ty, 0, 0);
+      const e = previews[i]; e.face = 1; e.anim = tick; e.state = sel ? 'walk' : 'idle';
+      ctx.globalAlpha = sel ? .35 : .15; rect(cx - 60, 52, 120, 120, sel ? '#ffd23c' : '#fff'); ctx.globalAlpha = 1;
+      ctx.save(); ctx.scale(2, 2); e.x = cx / 2; e.y = 145 / 2 + 8; cam = 0; drawChar(e); ctx.restore();
+      ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = sel ? '#ffd23c' : '#aaa'; ctx.fillText((sel ? '> ' : '') + label + (sel ? ' <' : ''), cx, 168); ctx.textAlign = 'left';
+    });
+    centerText('LEFT / RIGHT to choose   ENTER to start', 196, 9, '#35e0ff');
+    return;
+  }
+  drawBackground(cam, tick);
+  const list = [player, ...enemies].sort((a, b) => a.y - b.y);
+  for (const it of items) {
+    const x = Math.round(it.x - cam), y = Math.round(it.y);
+    if (it.kind === 'apple') { rect(x - 4, y - 8, 8, 8, '#e02020'); rect(x - 2, y - 10, 2, 3, '#2a8a2a'); rect(x - 3, y - 7, 2, 2, '#ff9090'); continue; }
+    const w = WEAPONS[it.kind], b = Math.round(Math.sin(tick / 10) * 1.5);
+    rect(x - w.len / 2, y - 4 + b, w.len, 3, w.col); rect(x - w.len / 2, y - 4 + b, 5, 3, '#3a2a1a');
+    if (tick % 40 < 20) { rect(x - 1, y - 12 + b, 2, 4, '#fff'); rect(x - 3, y - 10 + b, 6, 1, '#fff'); }
+  }
+  list.forEach(drawChar);
+  for (const f of fx) { // hit sparks
+    const x = f.x - cam, y = f.y - f.z, r = 3 + (8 - f.t);
+    ctx.fillStyle = f.t % 2 ? '#fff' : '#ffd23c';
+    ctx.fillRect(x - r, y - 1, r * 2, 2); ctx.fillRect(x - 1, y - r, 2, r * 2);
+  }
+  drawHUD();
+  if (state === 'over') { ctx.globalAlpha = .6; rect(0, 0, W, H, '#000'); ctx.globalAlpha = 1; centerText('GAME OVER', 100, 26, '#ff3c3c'); centerText('Score ' + game.score + '  -  ENTER to retry', 125, 10, '#fff'); }
+  if (state === 'win') { ctx.globalAlpha = .6; rect(0, 0, W, H, '#000'); ctx.globalAlpha = 1; centerText('STREETS CLEARED!', 100, 22, '#ffd23c'); centerText('Score ' + game.score + '  -  ENTER to play again', 125, 10, '#fff'); }
+}
+
+// ---------- loop (fixed 60 Hz) ----------
+const previews = [];
+let last = performance.now(), acc = 0;
+function frame(now) {
+  acc += Math.min(100, now - last); last = now;
+  while (acc >= 1000 / 60) { update(); for (const k in pressed) delete pressed[k]; acc -= 1000 / 60; }
+  render(); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
