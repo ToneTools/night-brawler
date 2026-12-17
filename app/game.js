@@ -236,16 +236,17 @@ function updatePlayer() {
   p.anim++; if (p.flash > 0) p.flash--; if (p.inv > 0) p.inv--;
   if (p.comboT > 0 && --p.comboT === 0) p.combo = 0;
   const onGround = p.z <= 0;
-  const free = p.state === 'idle' || p.state === 'walk' || p.state === 'jump';
+  const free = p.state === 'idle' || p.state === 'walk' || p.state === 'jump' || p.state === 'duck';
 
   if (free) {
     let dx = (down('arrowright', 'd') ? 1 : 0) - (down('arrowleft', 'a') ? 1 : 0);
-    let dy = (down('arrowdown', 's') ? 1 : 0) - (down('arrowup', 'w') ? 1 : 0);
-    if (onGround) {
+    let dy = (down('s') ? 1 : 0) - (down('w') ? 1 : 0); // arrows up/down are jump/duck
+    if (onGround && down('arrowdown')) { p.state = 'duck'; p.vx = p.vy = 0; if (dx) p.face = dx; }
+    else if (onGround) {
       p.vx = dx * p.t.speed; p.vy = dy * p.t.speed * .7;
       if (dx) p.face = dx;
       p.state = dx || dy ? 'walk' : 'idle';
-      if (hit('z', ' ')) { p.vz = 4; p.state = 'jump'; p.jumpAtk = false; S.jump(); }
+      if (hit('z', ' ', 'arrowup')) { p.vz = 4; p.state = 'jump'; p.jumpAtk = false; S.jump(); }
     } else p.state = 'jump';
     const punchK = hit('j', 'x'), kickK = hit('k', 'v');
     if (punchK || kickK) {
@@ -292,7 +293,7 @@ function updatePlayer() {
       else if (--p.timer <= 0) { p.state = 'idle'; p.inv = 60; }
     }
   }
-  if ((p.state === 'idle' || p.state === 'walk') && p.z <= 0) { p.jumpAtk = false; p.atk = null; }
+  if ((p.state === 'idle' || p.state === 'walk' || p.state === 'duck') && p.z <= 0) { p.jumpAtk = false; p.atk = null; }
   physics(p);
   p.x = clamp(p.x, cam + 10, cam + W - 10);
   if (state !== 'play') return;
@@ -327,7 +328,7 @@ function updateEnemy(e) {
   if (e.state === 'hurt') { physics(e); if (--e.timer <= 0) { e.state = 'idle'; e.cd = 20; } return; }
   if (e.state === 'attack') {
     e.vx = e.vy = 0;
-    if (e.timer === 8 && p.state !== 'down' && !p.dead) {
+    if (e.timer === 8 && p.state !== 'down' && p.state !== 'duck' && !p.dead) {
       const box = attackBox(e, e.big ? 32 : 24, 12);
       if (box(p) && dealDamage(e, p, t.dmg, 1.5, false)) S.punch();
     }
@@ -409,6 +410,13 @@ function drawChar(e) {
     }
     return;
   }
+  if (e.state === 'duck') {
+    if (t.long) px(-9, -30, 5, 14, t.hair);
+    px(-7, -8, 14, 8, t.pants); px(-7, -2, 6, 2, '#111'); px(1, -2, 6, 2, '#111');
+    px(-6, -20, 12, 12, t.shirt); px(4, -17, 5, 5, t.skin);
+    px(-4, -30, 9, 10, t.skin); px(-5, -32, 10, 4, t.hair); px(-5, -26, 10, 2, t.band); px(2, -27, 2, 2, '#111');
+    return;
+  }
   const walk = e.state === 'walk' ? Math.floor(e.anim / 8) % 2 : 0;
   const bob = e.state === 'idle' ? Math.floor(e.anim / 24) % 2 : 0;
   let legA = walk ? 3 : 0, legB = walk ? -3 : 0;
@@ -483,8 +491,8 @@ function render() {
     centerText('The streets are yours.', 98, 10, '#fff');
     if (tick % 60 < 40) centerText('PRESS ENTER', 130, 12, '#35e0ff');
     ctx.font = '8px monospace'; ctx.fillStyle = '#ddd'; ctx.textAlign = 'center';
-    ctx.fillText('ARROWS/WASD move   J punch (3-hit combo)   K kick', W / 2, 160);
-    ctx.fillText('SPACE jump   J or K in air: flying kick   L: special', W / 2, 172);
+    ctx.fillText('LEFT/RIGHT move   W/S walk up/down   UP jump   DOWN duck', W / 2, 160);
+    ctx.fillText('J punch (3-hit combo)   K kick   J/K in air: flying kick   L special', W / 2, 172);
     ctx.fillText('Walk over weapons to grab them   M: music on/off', W / 2, 184);
     ctx.textAlign = 'left';
     return;
