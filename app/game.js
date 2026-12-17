@@ -221,8 +221,8 @@ const TYPES = {
   hero_m: { hp: 100, speed: 1.4, skin: '#f0b080', shirt: '#2a6cff', pants: '#2b2b55', hair: '#5a3418', band: '#ff3c3c', tee: '#e8e8f0', shoe: '#2a2a3a', sole: '#e0e0e0' },
   hero_f: { hp: 100, speed: 1.45, skin: '#f4bc98', shirt: '#ff4fa0', pants: '#3a2a6a', hair: '#2a1450', band: '#35e0ff', long: true, skirt: '#ff4fa0', shoe: '#f0f0f0', sole: '#b0b0b0' },
   grunt:  { hp: 30, speed: .7, dmg: 6, skin: '#e0a070', shirt: '#b83030', pants: '#3a3a3a', hair: '#111', band: '#222' },
-  punk:   { hp: 45, speed: 1.0, dmg: 8, skin: '#d8a078', shirt: '#2fa84f', pants: '#222', hair: '#ff3c8e', band: '#ff3c8e' },
-  boss:   { hp: 220, speed: .8, dmg: 16, skin: '#c88a60', shirt: '#6a1a8a', pants: '#111', hair: '#ddd', band: '#ffd23c', big: true },
+  punk:   { hp: 45, res: .85, speed: 1.0, dmg: 8, skin: '#d8a078', shirt: '#2fa84f', pants: '#222', hair: '#ff3c8e', band: '#ff3c8e' },
+  boss:   { hp: 280, res: .65, speed: .8, dmg: 16, skin: '#c88a60', shirt: '#6a1a8a', pants: '#111', hair: '#ddd', band: '#ffd23c', big: true },
 };
 const WEAPONS = {
   bat:   { name: 'BAT',   dmg: 20, reach: 38, uses: 14, len: 26, col: '#c8883a' },
@@ -288,6 +288,10 @@ function spawnWave() {
 // ---------- combat ----------
 function dealDamage(att, tgt, dmg, knock, kd) {
   if (tgt.state === 'down' || tgt.state === 'dead' || tgt.inv > 0) return false;
+  if (tgt !== player) {                       // tougher types soak damage; the big boss also shrugs off knockback and knockdowns
+    dmg = Math.max(1, Math.round(dmg * (tgt.t.res || 1)));
+    if (tgt.big) { knock *= .3; if (tgt.hp - dmg > 0) kd = false; }
+  }
   tgt.hp -= dmg; tgt.flash = 6;
   S.hurt(tgt.type, tgt.hp <= 0);
   tgt.face = att.x < tgt.x ? -1 : 1;
@@ -303,7 +307,7 @@ function dealDamage(att, tgt, dmg, knock, kd) {
         else if (r < .5) items.push({ x: tgt.x, y: tgt.y, kind: Object.keys(WEAPONS)[Math.floor(Math.random() * 3)] });
       }
     }
-  } else { tgt.state = 'hurt'; tgt.timer = 16; }
+  } else if (!(tgt.big && tgt.state === 'attack')) { tgt.state = 'hurt'; tgt.timer = tgt.big ? 7 : 16; } // boss keeps swinging through hits
   fx.push({ x: (att.x + tgt.x) / 2, y: tgt.y, z: tgt.z + (tgt.big ? 34 : 24), t: 8 });
   return true;
 }
