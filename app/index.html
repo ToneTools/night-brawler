@@ -2,14 +2,45 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Night Brawler</title>
 <style>
   html,body{margin:0;height:100%;background:#0a0612;display:flex;align-items:center;justify-content:center;font-family:monospace}
   canvas{width:min(100vw,calc(100vh*16/9));image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
+  /* touch controls (only shown on touch devices) */
+  body.touch{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overflow:hidden;height:100dvh}
+  body.touch canvas{width:min(100vw,calc(100dvh*16/9))}
+  #touch{position:fixed;inset:auto 0 0 0;height:min(46vh,240px);pointer-events:none;
+    padding:0 max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+  #touch *{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent}
+  #touch button,#dpad span{font:bold 11px monospace;color:#fff;border:2px solid rgba(255,255,255,.35);background:rgba(20,10,40,.45);border-radius:50%}
+  #touch .on{background:rgba(255,60,142,.6)!important;border-color:#ffd23c!important}
+  #dpad{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:150px;height:150px}
+  #dpad span{position:absolute;width:50px;height:50px;border-radius:10px}
+  #dpad .u{left:50px;top:0}#dpad .d{left:50px;bottom:0}#dpad .l{left:0;top:50px}#dpad .r{right:0;top:50px}
+  #dpad .u::after{content:'\25B2'}#dpad .d::after{content:'\25BC'}#dpad .l::after{content:'\25C0'}#dpad .r::after{content:'\25B6'}
+  #dpad span::after{display:flex;height:100%;align-items:center;justify-content:center;color:rgba(255,255,255,.7);font-size:16px}
+  #btns{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));
+    display:grid;grid-template-columns:repeat(3,58px);grid-auto-rows:58px;gap:8px;align-items:center;justify-items:center}
+  #btns button{width:58px;height:58px}
+  #btns .s{width:48px;height:48px;font-size:9px;opacity:.85}
+  #btns .big{width:66px;height:66px;background:rgba(255,60,142,.35)}
+  #sys{position:absolute;left:50%;transform:translateX(-50%);bottom:max(14px,env(safe-area-inset-bottom));display:flex;gap:10px}
+  #sys button{border-radius:12px;padding:8px 12px;font-size:10px}
+  #touch{display:none}
+  body.touch #touch{display:block}
+  /* portrait: game on top, controls underneath */
+  @media (orientation:portrait){
+    body.touch{align-items:flex-start;padding-top:env(safe-area-inset-top)}
+    body.touch canvas{width:100vw}
+  }
 </style>
 </head>
 <body>
 <canvas id="c" width="384" height="216"></canvas>
-<script src="game.js?v=hands2"></script>
+<script src="game.js?v=mobile1"></script>
+<script src="touch.js?v=mobile1"></script>
 </body>
 </html>
