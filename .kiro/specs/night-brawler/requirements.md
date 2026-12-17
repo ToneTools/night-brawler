@@ -31,7 +31,7 @@ A retro side-scrolling beat 'em up in the style of Streets of Rage, played in th
 - 5.2 Walking over a weapon equips it, and it makes attacks stronger.
 - 5.3 A weapon breaks after a limited number of hits.
 
-## 6. Lofi music
-**User story:** As a player, I want lofi music in the background.
-- 6.1 Lofi music plays during the game once the player has pressed a key.
+## 6. Lofi hip hop jazz music
+**User story:** As a player, I want lofi hip hop jazz music in the background.
+- 6.1 Lofi hip hop jazz music plays during the game once the player has pressed a key.
 - 6.2 The player can turn the music on and off.

@@ -21,10 +21,12 @@ function initAudio() {
   if (actx === undefined) { try { actx = new AudioContext(); startMusic(); } catch (e) { actx = null; } }
   if (actx && actx.state === 'suspended') actx.resume();
 }
-// Lofi: slow, swung, warm electric-piano chords, soft drums, vinyl crackle, echo.
+// Lofi hip hop jazz: swung boom-bap drums, ii-V-I-VI7 with extended voicings, walking bass, wandering melody.
 const mf = n => 440 * 2 ** ((n - 69) / 12);
-const CHORDS = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]]; // Fmaj7 Em7 Dm7 Cmaj7
-const ROOTS = [41, 40, 38, 36], PENT = [65, 67, 69, 72, 74, 77, 79];
+const CHORDS = [[53, 57, 60, 64], [53, 59, 62, 64], [52, 55, 59, 62], [55, 59, 61, 65]];   // Dm9  G13  Cmaj9  A7b13
+const ROOTS = [38, 43, 36, 45], THIRD = [3, 3, 4, 3];
+const SCALES = [[65, 67, 69, 72, 74, 76, 77, 81], [67, 69, 71, 72, 74, 76, 79, 81], [67, 69, 71, 72, 74, 76, 79, 81], [64, 69, 72, 73, 76, 77, 81]];
+let melIdx = 3;
 function startMusic() {
   const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
   musicGain = actx.createGain(); musicGain.gain.value = musicOn ? 0.6 : 0;
@@ -63,23 +65,39 @@ function drum(t, kind, vol) {
   }
   const n = actx.createBufferSource(); n.buffer = noiseBuf;
   const f = actx.createBiquadFilter(), g = actx.createGain();
-  f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1800 : 7000;
-  const d = kind === 'snare' ? 0.16 : 0.04;
+  f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1800 : kind === 'ride' ? 5500 : 7000;
+  const d = kind === 'snare' ? 0.16 : kind === 'ride' ? 0.14 : 0.04;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
   n.connect(f); f.connect(g); g.connect(musicGain); n.start(t); n.stop(t + d + 0.02);
 }
 function scheduleMusic() {
   if (!actx || actx.state !== 'running') return;
-  const spb = 60 / 74 / 2;
+  const spb = 60 / 78 / 2;
   while (nextT < actx.currentTime + 0.3) {
-    const bar = Math.floor(mstep / 8) % 4, s = mstep % 8, t = nextT + (s % 2 ? spb * 0.25 : 0);
-    if (s === 0 || (s === 3 && Math.random() < .8) || (s === 6 && Math.random() < .3))
-      CHORDS[bar].forEach(n => { tone(mf(n), t, s === 0 ? 1.8 : .6, 'triangle', .05, .25); tone(mf(n + 12), t, s === 0 ? 1.2 : .4, 'sine', .018, .2); });
-    if (s === 0 || s === 4) tone(mf(ROOTS[bar]), t, s === 0 ? 1.0 : .6, 'sine', .22);
-    if (s === 0 || (s === 3 && Math.random() < .7) || s === 5) drum(t, 'kick', .45);
-    if (s === 2 || s === 6) drum(t, 'snare', .14);
-    drum(t, 'hat', s % 2 ? .012 : .028);
-    if (s % 2 === 0 && Math.random() < .28) tone(mf(PENT[Math.floor(Math.random() * PENT.length)]), t, 1.1, 'sine', .06, .5);
+    const bar = Math.floor(mstep / 8) % 4, s = mstep % 8, t = nextT + (s % 2 ? spb * 0.33 : 0); // triplet swing
+    const ch = CHORDS[bar], root = ROOTS[bar], next = ROOTS[(bar + 1) % 4];
+    // Rhodes comping: Charleston rhythm with a few variations
+    if (s === 0 || (s === 3 && Math.random() < .85) || (s === 5 && Math.random() < .25) || (s === 7 && Math.random() < .2))
+      ch.forEach((n, i) => {
+        const tt = t + i * 0.012, d = s === 0 ? 1.5 : .5;
+        tone(mf(n), tt, d, 'sine', .05, .25); tone(mf(n + 12), tt, d * .6, 'triangle', .016, .2); tone(mf(n + 24), tt, .12, 'sine', .006);
+      });
+    // walking bass: root, fifth, seventh, chromatic approach to the next chord
+    if (s % 2 === 0) {
+      const n = [root, root + 7, root + THIRD[bar] + 7, next - 1][s / 2];
+      tone(mf(n), t, .55, 'sine', .2); tone(mf(n + 12), t, .3, 'triangle', .03);
+    }
+    // boom-bap drums with ghost notes, ride cymbal pattern
+    if (s === 0 || (s === 3 && Math.random() < .6) || (s === 5 && Math.random() < .5) || (s === 7 && Math.random() < .15)) drum(t, 'kick', s === 0 ? .5 : .35);
+    if (s === 2 || s === 6) drum(t, 'snare', .13);
+    if ((s === 5 || s === 7) && Math.random() < .25) drum(t, 'snare', .04);
+    if ([0, 2, 3, 4, 6, 7].includes(s)) drum(t, 'ride', s % 2 ? .016 : .026);
+    // wandering melody that follows the chord scale
+    if (s % 2 === 0 && Math.random() < (bar % 2 ? .3 : .42)) {
+      const sc = SCALES[bar];
+      melIdx = Math.max(0, Math.min(sc.length - 1, melIdx + [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]));
+      tone(mf(sc[melIdx]), t, .9, 'triangle', .05, .5);
+    }
     mstep++; nextT += spb;
   }
 }

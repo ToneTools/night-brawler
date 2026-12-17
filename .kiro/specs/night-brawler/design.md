@@ -6,4 +6,4 @@
 - **Stage:** a scrolling street. The camera locks at each enemy wave until the wave is cleared. Single opponents also wander in between waves.
 - **Combat:** a 60 Hz fixed update loop with hitboxes based on position, depth and height. Weapons change damage and reach.
 - **Score:** incremented by one when an enemy dies.
-- **Audio:** sound effects and lofi music generated with the Web Audio API (chords, bass, drums, crackle, echo). No audio files.
+- **Audio:** sound effects and lofi hip hop jazz music generated with the Web Audio API (chords, bass, drums, crackle, echo). No audio files.
