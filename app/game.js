@@ -143,19 +143,47 @@ function duck(t, amt = .45, len = .18) {
   const g = musicGain.gain, v = 0.45;
   g.cancelScheduledValues(t); g.setValueAtTime(v * amt, t); g.linearRampToValueAtTime(v, t + len);
 }
-// Punch impact: a loud mid-range noise smack plus a short body thud, both in the range small speakers can play.
-function thump(f, dur, vol, nvol) {
+// Noise layer helper for the foley sounds below: filtered white noise with a fast attack and a set decay.
+function nz(out, t, type, f0, f1, q, vol, atk, dur) {
+  const n = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  n.buffer = noiseBuf; f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  n.connect(f); f.connect(g); g.connect(out); n.start(t, Math.random() * .8); n.stop(t + dur + .02);
+}
+let punchSat;
+// Realistic punch, built like movie foley: a sharp skin crack, a meaty slap, and a low saturated body thud.
+// Every hit is slightly randomised so a combo doesn't sound like a machine gun.
+function impact(heavy) {
   if (!actx || !noiseBuf) return;
-  const t = actx.currentTime, out = bus();
-  const n = actx.createBufferSource(), bp = actx.createBiquadFilter(), ng = actx.createGain();
-  n.buffer = noiseBuf; bp.type = 'bandpass'; bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(900, t + .06); bp.Q.value = .9;
-  ng.gain.setValueAtTime(nvol, t); ng.gain.exponentialRampToValueAtTime(0.001, t + .09);
-  n.connect(bp); bp.connect(ng); ng.connect(out); n.start(t, Math.random() * .5); n.stop(t + .1);
-  const o = actx.createOscillator(), og = actx.createGain();
-  o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * .35, t + dur);
-  og.gain.setValueAtTime(vol, t); og.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(og); og.connect(out); o.start(t); o.stop(t + dur + .02);
-  duck(t);
+  const t = actx.currentTime, out = bus(), r = 0.88 + Math.random() * 0.24;
+  if (!punchSat) {                       // soft clipper gives the thud harmonics that small speakers can reproduce
+    punchSat = actx.createWaveShaper(); const c = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; c[i] = Math.tanh(x * 4); }
+    punchSat.curve = c; punchSat.connect(out);
+  }
+  // 1. crack: very short, bright transient of knuckles on skin
+  nz(out, t, 'highpass', 3500 * r, 2500 * r, .7, heavy ? .9 : .75, .001, .025);
+  // 2. slap: the meaty mid-range body of the hit
+  nz(out, t, 'bandpass', 1400 * r, 600 * r, 1.2, heavy ? 1 : .85, .002, heavy ? .11 : .07);
+  // 3. thud: low pitched body blow, driven into the clipper
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime((heavy ? 150 : 190) * r, t); o.frequency.exponentialRampToValueAtTime((heavy ? 50 : 70) * r, t + (heavy ? .16 : .1));
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(heavy ? .9 : .6, t + .003); g.gain.exponentialRampToValueAtTime(0.0001, t + (heavy ? .22 : .13));
+  o.connect(g); g.connect(punchSat); o.start(t); o.stop(t + .25);
+  // 4. heavy hits add a dull crunch and a short low tail
+  if (heavy) { nz(out, t + .004, 'lowpass', 900, 300, .8, .55, .004, .16); nz(punchSat, t, 'lowpass', 220, 90, 1, .5, .003, .14); }
+  duck(t, heavy ? .3 : .45, heavy ? .25 : .16);
+}
+// Whoosh of a fist or weapon cutting the air: band-passed noise sweeping up, with a soft attack.
+function whoosh(weapon) {
+  if (!actx || !noiseBuf) return;
+  const t = actx.currentTime, out = bus(), r = 0.9 + Math.random() * 0.2, d = weapon ? .2 : .13;
+  const n = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  n.buffer = noiseBuf; f.type = 'bandpass'; f.Q.value = weapon ? 3 : 1.6;
+  f.frequency.setValueAtTime((weapon ? 300 : 500) * r, t); f.frequency.exponentialRampToValueAtTime((weapon ? 1300 : 1800) * r, t + d * .7);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(weapon ? .35 : .22, t + d * .6); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  n.connect(f); f.connect(g); g.connect(out); n.start(t, Math.random() * .8); n.stop(t + d + .02);
 }
 // Grunt: a buzzing voice through two vowel formants ("uh"), with a little breath noise and a falling pitch.
 function grunt(base, dur = 0.2, vol = 0.5) {
@@ -181,10 +209,10 @@ function grunt(base, dur = 0.2, vol = 0.5) {
 }
 const GRUNT_PITCH = { hero_m: 130, hero_f: 240, grunt: 115, punk: 160, boss: 90 };
 const S = {
-  punch: () => thump(320, .12, .45, .9),
-  heavy: () => { thump(240, .2, .6, 1); sfx(160, .16, 'sawtooth', .06, -80); },
+  punch: () => impact(false),
+  heavy: () => impact(true),
   hurt:  (type, dead) => grunt(GRUNT_PITCH[type] || 110, dead ? .45 : .2, dead ? .6 : .5),
-  swing: () => sfx(500, .06, 'triangle', .03, -250),
+  swing: () => whoosh(player && player.weapon && player.weapon.kind !== 'knife'),
   jump:  () => sfx(260, .12, 'square', .04, 300),
   pickup:() => { sfx(660, .08); setTimeout(() => sfx(990, .12), 80); },
   die:   () => sfx(200, .4, 'sawtooth', .08, -170),
@@ -471,7 +499,7 @@ function updateEnemy(e) {
   if (e.cd > 0) e.cd--;
   if (e.cd <= 0 && Math.abs(p.x - e.x) < 30 && Math.abs(p.y - e.y) < 10 && !p.dead && p.state !== 'down') {
     // only 2 enemies attack at once
-    if (enemies.filter(o => o.state === 'attack').length < 2) { e.state = 'attack'; e.timer = e.big ? 24 : 18; e.vx = e.vy = 0; S.swing(); }
+    if (enemies.filter(o => o.state === 'attack').length < 2) { e.state = 'attack'; e.timer = e.big ? 24 : 18; e.vx = e.vy = 0; whoosh(false); }
   }
   physics(e);
 }
