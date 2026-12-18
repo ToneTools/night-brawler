@@ -152,16 +152,20 @@ function nz(out, t, type, f0, f1, q, vol, atk, dur) {
   n.connect(f); f.connect(g); g.connect(out); n.start(t, Math.random() * .8); n.stop(t + dur + .02);
 }
 let punchSat;
+function sat(out) {                      // soft clipper gives low thuds harmonics that small speakers can reproduce
+  if (!punchSat) {
+    punchSat = actx.createWaveShaper(); const c = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; c[i] = Math.tanh(x * 4); }
+    punchSat.curve = c; punchSat.connect(out);
+  }
+  return punchSat;
+}
 // Realistic punch, built like movie foley: a sharp skin crack, a meaty slap, and a low saturated body thud.
 // Every hit is slightly randomised so a combo doesn't sound like a machine gun.
 function impact(heavy) {
   if (!actx || !noiseBuf) return;
   const t = actx.currentTime, out = bus(), r = 0.88 + Math.random() * 0.24;
-  if (!punchSat) {                       // soft clipper gives the thud harmonics that small speakers can reproduce
-    punchSat = actx.createWaveShaper(); const c = new Float32Array(256);
-    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; c[i] = Math.tanh(x * 4); }
-    punchSat.curve = c; punchSat.connect(out);
-  }
+  sat(out);
   // 1. crack: very short, bright transient of knuckles on skin
   nz(out, t, 'highpass', 3500 * r, 2500 * r, .7, heavy ? .9 : .75, .001, .025);
   // 2. slap: the meaty mid-range body of the hit
@@ -174,6 +178,20 @@ function impact(heavy) {
   // 4. heavy hits add a dull crunch and a short low tail
   if (heavy) { nz(out, t + .004, 'lowpass', 900, 300, .8, .55, .004, .16); nz(punchSat, t, 'lowpass', 220, 90, 1, .5, .003, .14); }
   duck(t, heavy ? .3 : .45, heavy ? .25 : .16);
+}
+// Knife stab: a thin steel slice, a wet pierce that sweeps down, and a muffled body thud. No knuckle crack.
+function stabSound() {
+  if (!actx || !noiseBuf) return;
+  const t = actx.currentTime, out = bus(), r = 0.9 + Math.random() * 0.2;
+  nz(out, t, 'highpass', 6500 * r, 2600 * r, .8, .45, .001, .05);                 // slice
+  nz(out, t + .006, 'bandpass', 1100 * r, 320 * r, 3.5, .8, .004, .1);            // wet pierce
+  nz(out, t + .012, 'bandpass', 700 * r, 250 * r, 5, .35, .01, .12);              // squelch tail
+  nz(out, t + .004, 'lowpass', 320, 120, .8, .6, .004, .11);                      // muffled thud
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(130 * r, t); o.frequency.exponentialRampToValueAtTime(60, t + .08);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(.35, t + .004); g.gain.exponentialRampToValueAtTime(0.0001, t + .1);
+  o.connect(g); g.connect(sat(out)); o.start(t); o.stop(t + .12);
+  duck(t, .5, .14);
 }
 // Whoosh of a fist or weapon cutting the air: band-passed noise sweeping up, with a soft attack.
 function whoosh(weapon) {
@@ -211,6 +229,7 @@ const GRUNT_PITCH = { hero_m: 130, hero_f: 240, grunt: 115, punk: 160, boss: 90 
 const S = {
   punch: () => impact(false),
   heavy: () => impact(true),
+  stab:  () => stabSound(),
   hurt:  (type, dead) => grunt(GRUNT_PITCH[type] || 110, dead ? .45 : .2, dead ? .6 : .5),
   swing: () => whoosh(player && player.weapon && player.weapon.kind !== 'knife'),
   jump:  () => sfx(260, .12, 'square', .04, 300),
@@ -297,19 +316,17 @@ function drawKnife(put, x, y) {
 }
 // Wooden bat drawn along a direction: knob, taped grip, tapering barrel with grain and a lit edge.
 function drawBat(put, x, y, dx, dy, len) {
-  for (let i = 0; i < len; i++) {
+  const steep = Math.abs(dy) > Math.abs(dx);
+  const line = (X, Y, col) => { const h = Math.floor(col.length / 2); col.forEach((c, k) => steep ? put(X - h + k, Y, 1, 2, c) : put(X, Y - h + k, 2, 1, c)); };
+  for (let i = 0; i <= len; i++) {
     const X = Math.round(x + dx * i), Y = Math.round(y + dy * i);
-    const th = i < 2 ? 4 : i < 9 ? 2 : Math.min(6, 2 + Math.floor((i - 9) * .28));
-    const yy = Y - Math.floor(th / 2);
-    if (i < 2) { put(X, yy, 2, th, '#3a2414'); continue; }                              // knob
-    if (i < 9) { put(X, yy, 2, th, i % 3 === 0 ? '#3c3c3c' : '#161616'); continue; }   // taped grip
-    put(X, yy, 2, th, '#b87a34');                                                       // wood
-    put(X, yy, 2, 1, '#e3a45a');                                                        // lit edge
-    put(X, yy + th - 1, 2, 1, '#7a4a1c');                                               // shaded edge
-    if (i % 5 === 0 && th > 3) put(X, yy + 2, 1, 1, '#8a5a26');                        // grain
+    if (i === len) { line(X, Y, Array(5).fill('#6a3e18')); break; }                        // end cap
+    if (i < 2) { line(X, Y, Array(4).fill('#3a2414')); continue; }                         // knob
+    if (i < 9) { const c = i % 3 === 0 ? '#3c3c3c' : '#161616'; line(X, Y, [c, c]); continue; } // taped grip
+    const th = Math.min(6, 2 + Math.floor((i - 9) * .28)), col = Array(th).fill('#b87a34');   // tapering wood barrel
+    col[0] = '#e3a45a'; col[th - 1] = '#7a4a1c'; if (i % 5 === 0 && th > 3) col[2] = '#8a5a26';
+    line(X, Y, col);
   }
-  const ex = Math.round(x + dx * (len - 1)), ey = Math.round(y + dy * (len - 1));
-  put(ex + 1, ey - 2, 1, 5, '#6a3e18');                                                 // end cap
 }
 // Steel pipe drawn along a direction: rag-wrapped grip, grey galvanised tube with a bright top edge,
 // scuffs and rust spots, and a heavy threaded coupling on the striking end.
@@ -451,7 +468,7 @@ function updatePlayer() {
       const dmg = upper ? 11 : kick ? 9 : wp ? wp.dmg + (fin ? 4 : 0) : (fin ? 12 : 6);
       if (dealDamage(p, e, dmg, upper ? .8 : kick ? 2.5 : fin ? 3 : wp ? 2 : 1.2, fin || upper || (wp && p.weapon.kind !== 'knife'))) {
         if (upper) e.vz = 5.5; // launch the enemy upward
-        (fin || upper || wp ? S.heavy : S.punch)();
+        if (wp && p.weapon.kind === 'knife') S.stab(); else (fin || upper || wp ? S.heavy : S.punch)();
         if (wp && p.weapon.kind === 'pipe') clank();
         if (p.weapon && --p.weapon.uses <= 0) { p.weapon = null; S.broke(); }
       }
@@ -611,9 +628,30 @@ function drawChar(e) {
   const ol = (ox, oy, w, h) => px(ox - 1, oy - 1, w + 2, h + 2, DK);          // 1px dark outline
   const pxo = (ox, oy, w, h, c) => { ol(ox, oy, w, h); px(ox, oy, w, h, c); };
   const asw = Math.round(stride * .6), hurt = e.state === 'hurt';
+  // two-handed bat/pipe swing: the weapon rotates from raised behind the shoulder, through the strike, into a follow-through
+  let sw = null;
+  if (e === player && e.state === 'attack' && e.weapon && (e.weapon.kind === 'bat' || e.weapon.kind === 'pipe') && e.atk !== 'kick' && e.atk !== 'uppercut') {
+    const fin = e.atk === 'finisher', act = fin ? 11 : 8, tm = e.timer;
+    const a = tm > act + 1 ? Math.min(140, 100 + ((fin ? 20 : 14) - tm) * 8) : tm === act + 1 ? 70 : Math.max(-50, -(act - tm) * 7);
+    const r = a * Math.PI / 180, dx = Math.cos(r), dy = -Math.sin(r);
+    sw = { a, dx, dy, act, tm, hx: Math.round(2 + 12 * dx), hy: Math.round(-25 + 12 * dy), draw: e.weapon.kind === 'pipe' ? drawPipe : drawBat, len: WEAPONS[e.weapon.kind].len };
+    // both arms reach from the shoulders to the grip, outlined so they read against the shirt
+    sw.arms = () => {
+      const limb = (sx, sy, col, sk) => {
+        const n = 7, pts = [];
+        for (let k = 0; k <= n; k++) pts.push([Math.round(sx + (sw.hx - sx) * k / n), Math.round(sy + (sw.hy - sy) * k / n)]);
+        pts.forEach(([lx, ly]) => ol(lx - 1, ly - 1, 3, 3));
+        pts.forEach(([lx, ly], k) => px(lx - 1, ly - 1, 3, 3, k < n / 2 ? col : sk));
+      };
+      limb(-3 + sway, -24 + bob, shade(t.shirt, -28), shade(t.skin, -22));
+      limb(3 + sway, -24 + bob, t.shirt, t.skin);
+      pxo(sw.hx - 2, sw.hy - 2, 4, 4, shade(t.skin, -10));                             // fists on the grip
+    };
+    if (sw.a > 95) { sw.draw(px, sw.hx - dx * 2, sw.hy - dy * 2, dx, dy, sw.len); sw.arms(); } // raised: weapon and hands behind the head
+  }
   // back arm (guard hand) and long hair sit behind the body
   if (t.long) { const hx = -9 + (walk ? 1 : 0); ol(hx, -38 + bob, 5, 21); px(hx, -38 + bob, 5, 21, t.hair); px(hx, -38 + bob, 1, 21, shade(t.hair, -20)); }
-  { const bx = -8 - asw + sway, c = shade(t.shirt, -28), sk = shade(t.skin, -22);
+  if (!sw) { const bx = -8 - asw + sway, c = shade(t.shirt, -28), sk = shade(t.skin, -22);
     ol(bx, -26 + bob, 4, 13); px(bx, -26 + bob, 4, 5, c); px(bx, -21 + bob, 4, 4, sk); px(bx, -17 + bob, 4, 3, shade(sk, -8)); }
   // legs
   const leg = (lx, lift, back) => {
@@ -647,8 +685,9 @@ function drawChar(e) {
   px(1 + sway, -33 + bob, 3, 2, '#fff'); px(3 + sway, -33 + bob, 1, 2, '#111'); // eye
   px(1 + sway, -35 + bob, 4, 1, shade(t.hair, -10));                           // brow
   px(2 + sway, -30 + bob, 3, hurt ? 2 : 1, shade(t.skin, -80));                // mouth
-  // front arm / attack arms
-  if (atk) {
+  // front arm / attack arms (a weapon swing draws its arms with the weapon below)
+  if (sw) { /* drawn below */ }
+  else if (atk) {
     const prog = e.state === 'special' ? .5 : (e.timer > (e.atk === 'stab' ? 5 : 8) ? 0 : 1);
     if (e.state !== 'special') px(4, -27, 5, 6, t.shirt);                      // shoulder sleeve
     if (e.state === 'special') {
@@ -676,12 +715,18 @@ function drawChar(e) {
       else drawKnife(px, 9, -19);
     } else if (e.weapon.kind === 'bat' || e.weapon.kind === 'pipe') {
       const draw = e.weapon.kind === 'pipe' ? drawPipe : drawBat;
-      if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') {
-        if (e.timer > 8) draw(px, 17, -23, -.45, -1, w.len);                      // wind-up: raised up and back over the shoulder
-        else {                                                                       // swing: level strike with a motion arc
-          draw(px, 17, -23, 1, 0, w.len);
-          ctx.globalAlpha = .35; px(14, -38, 26, 2, '#fff'); px(34, -36, 6, 14, '#fff'); ctx.globalAlpha = 1;
+      if (sw) {
+        // motion trail along the arc the tip just travelled
+        if (sw.tm <= sw.act + 1 && sw.tm >= sw.act - 2) {
+          ctx.globalAlpha = .3;
+          for (let d = sw.a + 6; d <= 140; d += 5) {
+            const q = d * Math.PI / 180, tx = 2 + (10 + sw.len) * Math.cos(q), ty = -25 - (10 + sw.len) * Math.sin(q);
+            ctx.globalAlpha = .4 * (1 - (d - sw.a) / 150); px(Math.round(tx) - 1, Math.round(ty) - 1, 3, 3, '#fff');
+          }
+          ctx.globalAlpha = 1;
         }
+        if (sw.a <= 95) sw.draw(px, sw.hx - sw.dx * 2, sw.hy - sw.dy * 2, sw.dx, sw.dy, sw.len);
+        if (sw.a <= 95) sw.arms();
       } else draw(px, 8, -20, .5, -1, w.len);                                    // held at the shoulder
     } else if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
     else { px(9, -24 - w.len, 3, w.len, w.col); px(9, -25, 3, 5, '#3a2a1a'); }
