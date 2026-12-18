@@ -286,7 +286,7 @@ const TYPES = {
 const WEAPONS = {
   bat:   { name: 'BAT',   dmg: 20, reach: 38, uses: 14, len: 26, col: '#c8883a' },
   knife: { name: 'KNIFE', dmg: 13, reach: 30, uses: 18, len: 16, col: '#d8e4f0' },
-  pipe:  { name: 'PIPE',  dmg: 24, reach: 40, uses: 10, len: 22, col: '#8a96a8' },
+  pipe:  { name: 'PIPE',  dmg: 24, reach: 40, uses: 10, len: 26, col: '#8a96a8' },
 };
 // Combat knife: wrapped grip, steel guard, tapered blade with a lit edge and a point.
 function drawKnife(put, x, y) {
@@ -310,6 +310,32 @@ function drawBat(put, x, y, dx, dy, len) {
   }
   const ex = Math.round(x + dx * (len - 1)), ey = Math.round(y + dy * (len - 1));
   put(ex + 1, ey - 2, 1, 5, '#6a3e18');                                                 // end cap
+}
+// Steel pipe drawn along a direction: rag-wrapped grip, grey galvanised tube with a bright top edge,
+// scuffs and rust spots, and a heavy threaded coupling on the striking end.
+function drawPipe(put, x, y, dx, dy, len) {
+  const steep = Math.abs(dy) > Math.abs(dx);
+  for (let i = 0; i < len; i++) {
+    const X = Math.round(x + dx * i), Y = Math.round(y + dy * i);
+    let col;                                                     // colours across the tube, top (lit) to bottom (shaded)
+    if (i === 0) col = ['#3e444c', '#2a2f35', '#3e444c'];                                          // cut end
+    else if (i < 7) col = i % 2 ? ['#5a4a3a', '#5a4a3a', '#3a2e24'] : ['#6e5c48', '#6e5c48', '#4a3c2e']; // rag grip
+    else if (i >= len - 4) { const m = i % 2 ? '#5c646e' : '#76808c'; col = ['#aab4c0', m, m, m, '#2e343a']; } // threaded coupling
+    else col = ['#d4dce6', i === 11 || i === 15 ? '#8a4a22' : i === 13 ? '#b4bec8' : '#8a96a4', '#4e5862']; // steel, rust, scuff
+    const h = Math.floor(col.length / 2);
+    col.forEach((c, k) => steep ? put(X - h + k, Y, 1, 2, c) : put(X, Y - h + k, 2, 1, c));
+  }
+}
+// Pipe hitting a body: a short, dull metallic clank (inharmonic partials that die fast).
+function clank() {
+  if (!actx) return;
+  const t = actx.currentTime, out = bus(), base = 520 * (0.94 + Math.random() * 0.12);
+  for (const [m, v, d] of [[1, .18, .22], [2.76, .12, .16], [5.4, .07, .1], [8.9, .04, .06]]) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'sine'; o.frequency.value = base * m;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + .002); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + d + .02);
+  }
 }
 const WEAPON_SPOTS = [[330, 'bat'], [640, 'pipe'], [980, 'knife'], [1300, 'bat']];
 function mk(type, x, y) {
@@ -426,6 +452,7 @@ function updatePlayer() {
       if (dealDamage(p, e, dmg, upper ? .8 : kick ? 2.5 : fin ? 3 : wp ? 2 : 1.2, fin || upper || (wp && p.weapon.kind !== 'knife'))) {
         if (upper) e.vz = 5.5; // launch the enemy upward
         (fin || upper || wp ? S.heavy : S.punch)();
+        if (wp && p.weapon.kind === 'pipe') clank();
         if (p.weapon && --p.weapon.uses <= 0) { p.weapon = null; S.broke(); }
       }
     }
@@ -647,14 +674,15 @@ function drawChar(e) {
     if (e.weapon.kind === 'knife') {
       if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') drawKnife(px, 12 + (e.timer > 5 ? 0 : 8), -26);
       else drawKnife(px, 9, -19);
-    } else if (e.weapon.kind === 'bat') {
+    } else if (e.weapon.kind === 'bat' || e.weapon.kind === 'pipe') {
+      const draw = e.weapon.kind === 'pipe' ? drawPipe : drawBat;
       if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') {
-        if (e.timer > 8) drawBat(px, 8, -26, .55, -1, w.len);                       // wind-up: bat raised behind the head
+        if (e.timer > 8) draw(px, 17, -23, -.45, -1, w.len);                      // wind-up: raised up and back over the shoulder
         else {                                                                       // swing: level strike with a motion arc
-          drawBat(px, 9, -26, 1, 0, w.len);
+          draw(px, 17, -23, 1, 0, w.len);
           ctx.globalAlpha = .35; px(14, -38, 26, 2, '#fff'); px(34, -36, 6, 14, '#fff'); ctx.globalAlpha = 1;
         }
-      } else drawBat(px, 8, -20, .5, -1, w.len);                                    // held at the shoulder
+      } else draw(px, 8, -20, .5, -1, w.len);                                    // held at the shoulder
     } else if (e.state === 'attack' && e.atk !== 'kick' && e.atk !== 'uppercut') { const ex = e.timer > 8 ? 0 : 8; px(10 + ex, -27, w.len, 3, w.col); px(10 + ex, -27, 5, 3, '#3a2a1a'); }
     else { px(9, -24 - w.len, 3, w.len, w.col); px(9, -25, 3, 5, '#3a2a1a'); }
   }
@@ -722,7 +750,10 @@ function render() {
     if (it.kind === 'apple') { rect(x - 4, y - 8, 8, 8, '#e02020'); rect(x - 2, y - 10, 2, 3, '#2a8a2a'); rect(x - 3, y - 7, 2, 2, '#ff9090'); continue; }
     const w = WEAPONS[it.kind], b = Math.round(Math.sin(tick / 10) * 1.5);
     if (it.kind === 'knife') { drawKnife((ox, oy, ww, hh, c) => rect(x + ox, y + oy, ww, hh, c), -8, -5 + b); if (tick % 40 < 20) { rect(x - 1, y - 12 + b, 2, 4, '#fff'); rect(x - 3, y - 10 + b, 6, 1, '#fff'); } continue; }
-    rect(x - w.len / 2, y - 4 + b, w.len, 3, w.col); rect(x - w.len / 2, y - 4 + b, 5, 3, '#3a2a1a');
+    const put = (ox, oy, ww, hh, c) => rect(x + ox, y + oy, ww, hh, c);
+    if (it.kind === 'pipe') drawPipe(put, -w.len / 2, -3 + b, 1, 0, w.len);
+    else if (it.kind === 'bat') drawBat(put, -w.len / 2, -3 + b, 1, 0, w.len);
+    else { rect(x - w.len / 2, y - 4 + b, w.len, 3, w.col); rect(x - w.len / 2, y - 4 + b, 5, 3, '#3a2a1a'); }
     if (tick % 40 < 20) { rect(x - 1, y - 12 + b, 2, 4, '#fff'); rect(x - 3, y - 10 + b, 6, 1, '#fff'); }
   }
   list.forEach(drawChar);
