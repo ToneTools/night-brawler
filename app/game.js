@@ -225,11 +225,37 @@ function grunt(base, dur = 0.2, vol = 0.5) {
   }
   o.start(t); vib.start(t); o.stop(t + dur + .02); vib.stop(t + dur + .02);
 }
+// Player pain cry: a rough voice that jumps up in pitch then falls, with the vowel opening from "uh" to "ah"
+// ("ugh-ah!"), vocal fry, and breath. Getting knocked out gives a longer, falling "aaargh".
+function painCry(base, female, dead) {
+  if (!actx) return;
+  const t = actx.currentTime, out = bus(), r = 0.93 + Math.random() * 0.14, b = base * r;
+  const dur = dead ? .75 : .32 + Math.random() * .06, fs = female ? 1.18 : 1;
+  const env = actx.createGain();
+  env.gain.setValueAtTime(0.0001, t); env.gain.linearRampToValueAtTime(.75, t + .012);
+  env.gain.setValueAtTime(.75, t + dur * .35); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  // vocal fry: wobble the loudness at a low rate so the voice sounds strained
+  const fry = actx.createGain(), am = actx.createOscillator(), amg = actx.createGain();
+  fry.gain.value = .7; am.frequency.value = 55 + Math.random() * 20; amg.gain.value = .3;
+  am.connect(amg); amg.connect(fry.gain); fry.connect(env); env.connect(out);
+  const o = actx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(b * 1.4, t); o.frequency.linearRampToValueAtTime(b * 1.8, t + .045);
+  o.frequency.exponentialRampToValueAtTime(b * (dead ? .55 : .9), t + dur);
+  for (const [f0, f1, q, lv] of [[420, 800, 5, 1.3], [900, 1250, 6, .8], [2500, 2600, 7, .35]]) {   // u -> a formants
+    const f = actx.createBiquadFilter(), g = actx.createGain();
+    f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(f0 * fs, t); f.frequency.linearRampToValueAtTime(f1 * fs, t + .08);
+    if (dead) f.frequency.linearRampToValueAtTime(f1 * fs * .85, t + dur);
+    g.gain.value = lv * 2.4; o.connect(f); f.connect(g); g.connect(fry);
+  }
+  if (noiseBuf) nz(env, t, 'bandpass', 1800 * fs, 1200 * fs, 1.5, .35, .01, dur);                  // breath
+  o.start(t); am.start(t); o.stop(t + dur + .02); am.stop(t + dur + .02);
+}
 const GRUNT_PITCH = { hero_m: 130, hero_f: 240, grunt: 115, punk: 160, boss: 90 };
 const S = {
   punch: () => impact(false),
   heavy: () => impact(true),
   stab:  () => stabSound(),
+  pain:  (type, dead) => painCry(GRUNT_PITCH[type] || 130, type === 'hero_f', dead),
   hurt:  (type, dead) => grunt(GRUNT_PITCH[type] || 110, dead ? .45 : .2, dead ? .6 : .5),
   swing: () => whoosh(player && player.weapon && player.weapon.kind !== 'knife'),
   jump:  () => sfx(260, .12, 'square', .04, 300),
@@ -395,7 +421,7 @@ function dealDamage(att, tgt, dmg, knock, kd) {
     if (tgt.big) { knock *= .3; if (tgt.hp - dmg > 0) kd = false; }
   }
   tgt.hp -= dmg; tgt.flash = 6;
-  S.hurt(tgt.type, tgt.hp <= 0);
+  if (tgt === player) S.pain(tgt.type, tgt.hp <= 0); else S.hurt(tgt.type, tgt.hp <= 0);
   tgt.face = att.x < tgt.x ? -1 : 1;
   tgt.vx = att.face * knock; tgt.hitSet = null;
   if (tgt.hp <= 0 || kd) {
